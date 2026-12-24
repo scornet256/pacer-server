@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/run"
+	"git.simoncor.net/golang/pacer-server/internal/run"
 
 	_ "modernc.org/sqlite" // the driver
 )

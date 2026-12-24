@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/link"
-	"git.simoncor.net/simon/pacer-server/internal/store"
+	"git.simoncor.net/golang/pacer-server/internal/link"
+	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
 type site struct {

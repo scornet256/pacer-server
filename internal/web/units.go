@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/store"
-	"git.simoncor.net/simon/pacer-server/internal/weather"
+	"git.simoncor.net/golang/pacer-server/internal/store"
+	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
 const unitsKey = "units"

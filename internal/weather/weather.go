@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/run"
+	"git.simoncor.net/golang/pacer-server/internal/run"
 )
 
 // ErrUnknown is for a time and place without weather data (yet).

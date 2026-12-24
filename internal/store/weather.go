@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"git.simoncor.net/simon/pacer-server/internal/weather"
+	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
 // WithoutWeather lists the runs whose weather was not looked up yet, newest first.

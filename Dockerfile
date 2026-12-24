@@ -12,7 +12,7 @@ FROM scratch
 
 LABEL org.opencontainers.image.title="Pacer server"
 LABEL org.opencontainers.image.vendor="Simon Cornet"
-LABEL org.opencontainers.image.source="https://git.simoncor.net/simon/pacer-server"
+LABEL org.opencontainers.image.source="https://git.simoncor.net/golang/pacer-server"
 
 # for looking up the weather over HTTPS
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

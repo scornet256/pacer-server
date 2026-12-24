@@ -15,9 +15,9 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"git.simoncor.net/simon/pacer-server/internal/store"
-	"git.simoncor.net/simon/pacer-server/internal/weather"
-	"git.simoncor.net/simon/pacer-server/internal/web"
+	"git.simoncor.net/golang/pacer-server/internal/store"
+	"git.simoncor.net/golang/pacer-server/internal/weather"
+	"git.simoncor.net/golang/pacer-server/internal/web"
 )
 
 // set by goreleaser

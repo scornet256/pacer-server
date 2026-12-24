@@ -1,4 +1,4 @@
-module git.simoncor.net/simon/pacer-server
+module git.simoncor.net/golang/pacer-server
 
 go 1.26.0
 

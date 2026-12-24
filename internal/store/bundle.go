@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/run"
+	"git.simoncor.net/golang/pacer-server/internal/run"
 )
 
 const exportSchema = "pacer.export/v1"

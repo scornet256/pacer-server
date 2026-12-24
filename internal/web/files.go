@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"git.simoncor.net/simon/pacer-server/internal/store"
+	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
 const maxImport = 256 << 20 // a thousand runs or so
