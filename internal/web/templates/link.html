@@ -11,13 +11,13 @@
     <div>
       <h1 class="show-title">{{ if eq .Data.Kind "pair" }}Pair a phone{{ else }}Log in with your phone{{ end }}</h1>
       <ol class="steps">
-        <li class="is-on" data-step="waiting">Open Pacer, go to <strong>Settings</strong>, then <strong>Server</strong>, and tap <strong>Scan</strong>.</li>
+        <li class="is-on" data-step="waiting">Open Pacer, go to <strong>Settings</strong>, then <strong>Backup and sync</strong>, and tap <strong>{{ if eq .Data.Kind "pair" }}Scan the QR code{{ else }}Log in a browser{{ end }}</strong>.</li>
         <li data-step="scanned">Type the 6 digits that appear here into the app.</li>
         <li data-step="done">{{ if eq .Data.Kind "pair" }}Your runs start to sync.{{ else }}This browser is logged in.{{ end }}</li>
       </ol>
       <p class="link-app"><a class="button is-primary" href="{{ .Data.App }}">open Pacer on this phone</a></p>
       <p class="link-left"><span class="hc"></span></p>
-      {{ if eq .Data.Kind "login" }}<p class="link-help">No phone at hand? <a href="/setup">Use a setup code</a>.</p>{{ end }}
+      {{ if eq .Data.Kind "login" }}<p class="link-help">No phone at hand? <a href="/setup">Use a setup code</a>, also to restore a backup.</p>{{ end }}
     </div>
   </div>
 </section>

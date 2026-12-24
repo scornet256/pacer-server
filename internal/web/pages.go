@@ -392,10 +392,6 @@ func (w *server) deleteRun(rw http.ResponseWriter, r *http.Request) {
 // ---------- settings ----------
 
 func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
-	w.showSettings(rw, r, http.StatusOK, "")
-}
-
-func (w *server) showSettings(rw http.ResponseWriter, r *http.Request, status int, message string) {
 	phones, err := w.store.Devices(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
@@ -406,8 +402,8 @@ func (w *server) showSettings(rw http.ResponseWriter, r *http.Request, status in
 		w.fail(rw, r, err)
 		return
 	}
-	w.show(rw, r, status, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
-		"Phones": phones, "Sessions": sessions, "This": r.Context().Value(sessionKey{}), "Message": message,
+	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
+		"Phones": phones, "Sessions": sessions, "This": r.Context().Value(sessionKey{}), "Message": importMessage(r.FormValue("import")),
 	}})
 }
 
@@ -532,23 +528,4 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 
 func (w *server) setup(rw http.ResponseWriter, r *http.Request) {
 	w.show(rw, r, http.StatusOK, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{"Wrong": false}})
-}
-
-func (w *server) useSetupCode(rw http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxSmall)
-	err := w.store.UseSetupCode(r.Context(), r.FormValue("code"))
-	if errors.Is(err, store.ErrNotFound) {
-		wrong := map[string]bool{"Wrong": true}
-		w.show(rw, r, http.StatusForbidden, "setup", page{Title: "Set up", Path: "~", Data: wrong})
-		return
-	}
-	if err == nil {
-		err = w.startSession(rw, r, 0)
-	}
-	if err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	slog.Info("setup code used")
-	http.Redirect(rw, r, "/settings/pair", http.StatusSeeOther)
 }

@@ -90,6 +90,12 @@
   // choices are kept as soon as they are made
   document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
 
+  // a chosen file is shown by its name
+  document.querySelectorAll("[data-file-name]").forEach((name) => {
+    const input = name.closest("label").querySelector("input");
+    input.addEventListener("change", () => { name.textContent = input.files[0]?.name || "choose a file"; });
+  });
+
   // the bars tell their week
   const tip = Object.assign(document.createElement("div"), { className: "tip", hidden: true });
   document.body.append(tip);

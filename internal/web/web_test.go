@@ -76,18 +76,43 @@ func (s *site) do(c *http.Client, method, path, key string, body []byte, headers
 	return res.StatusCode, string(text), res.Request.URL.Path
 }
 
+// form makes what a browser sends; the field "file" becomes a file, without a name when it is empty.
+func (s *site) form(fields ...string) ([]byte, string) {
+	s.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	for i := 0; i < len(fields); i += 2 {
+		name, value := fields[i], fields[i+1]
+		if name != "file" {
+			_ = form.WriteField(name, value)
+			continue
+		}
+		file := ""
+		if value != "" {
+			file = "runs.json"
+		}
+		part, err := form.CreateFormFile(name, file)
+		if err != nil {
+			s.Fatal(err)
+		}
+		_, _ = part.Write([]byte(value))
+	}
+	_ = form.Close()
+	return body.Bytes(), form.FormDataContentType()
+}
+
 func (s *site) setup(c *http.Client) {
 	s.Helper()
 	code, err := s.store.NewSetupCode(s.Context())
 	if err != nil {
 		s.Fatal(err)
 	}
-	form := url.Values{"code": {strings.ToLower(code)}}.Encode()
-	post := []string{"Content-Type", "application/x-www-form-urlencoded"}
-	if status, _, at := s.do(c, "POST", "/setup", "", []byte(form), post...); status != 200 || at != "/settings/pair" {
+	form, kind := s.form("code", strings.ToLower(code), "file", "")
+	post := []string{"Content-Type", kind}
+	if status, _, at := s.do(c, "POST", "/setup", "", form, post...); status != 200 || at != "/settings/pair" {
 		s.Fatalf("setup: %d at %s", status, at)
 	}
-	if status, _, _ := s.do(s.browser(), "POST", "/setup", "", []byte(form), post...); status != 403 {
+	if status, _, _ := s.do(s.browser(), "POST", "/setup", "", form, post...); status != 403 {
 		s.Errorf("a setup code used twice: %d", status)
 	}
 }
@@ -328,15 +353,8 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	s.setup(c)
 	id, raw, _ := example(t)
 	send := func(content []byte) (int, string) {
-		var body bytes.Buffer
-		form := multipart.NewWriter(&body)
-		part, err := form.CreateFormFile("file", "runs.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = part.Write(content)
-		_ = form.Close()
-		status, text, _ := s.do(c, "POST", "/settings/import", "", body.Bytes(), "Content-Type", form.FormDataContentType())
+		body, kind := s.form("file", string(content))
+		status, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind)
 		return status, text
 	}
 	if status, text := send(raw); status != 200 || !strings.Contains(text, "Runs: 1 imported.") {
@@ -353,11 +371,42 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	if _, text := send([]byte(export)); !strings.Contains(text, "Runs: 1 imported.") {
 		t.Error("an import should bring back a deleted run")
 	}
-	if status, _ := send([]byte(`{"schema":"other"}`)); status != 422 {
-		t.Errorf("another file: %d", status)
+	if _, text := send([]byte(`{"schema":"other"}`)); !strings.Contains(text, "not a Pacer export") {
+		t.Error("another file should be refused")
 	}
-	if status, _ := send([]byte(`{"schema":"pacer.export/v1","runs":[{}]}`)); status != 200 {
-		t.Errorf("a damaged run: %d", status)
+	if _, text := send([]byte(`{"schema":"pacer.export/v1","runs":[{}]}`)); !strings.Contains(text, "1 could not be read") {
+		t.Error("a damaged run should be counted")
+	}
+}
+
+func TestRestoreFromTheLoginPage(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	stranger := s.browser()
+	body, kind := s.form("code", "AAAA-AAAA-AAAA-AAAA", "file", string(raw))
+	if status, _, _ := s.do(stranger, "POST", "/setup", "", body, "Content-Type", kind); status != 403 {
+		t.Errorf("a wrong code: %d", status)
+	}
+	// The file in front of the code: must not get in either.
+	body, kind = s.form("file", string(raw), "code", "AAAA-AAAA-AAAA-AAAA")
+	if status, _, _ := s.do(stranger, "POST", "/setup", "", body, "Content-Type", kind); status != 403 {
+		t.Errorf("no code first: %d", status)
+	}
+	if runs, _ := s.store.Runs(t.Context()); len(runs) != 0 {
+		t.Fatal("a file without the code was taken in")
+	}
+	code, err := s.store.NewSetupCode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.browser()
+	body, kind = s.form("code", code, "file", string(raw))
+	_, text, at := s.do(c, "POST", "/setup", "", body, "Content-Type", kind)
+	if !strings.HasPrefix(at, "/settings") || !strings.Contains(text, "Runs: 1 imported.") {
+		t.Errorf("restoring ended at %s", at)
+	}
+	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("the restored run: %d", status)
 	}
 }
 
