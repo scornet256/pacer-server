@@ -1,0 +1,12 @@
+{
+  "globs": [
+    "readme.md",
+    "docs/*.md"
+  ],
+  "config": {
+    "MD013": {
+      "line_length": 120,
+      "tables": false
+    }
+  }
+}

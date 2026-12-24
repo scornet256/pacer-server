@@ -11,13 +11,13 @@ docker run -d --name pacer -p 8080:8080 -v pacer-data:/data \
 docker logs pacer
 ```
 
-| variable       | what                                     | default                 |
-|----------------|------------------------------------------|-------------------------|
-| `PACER_URL`    | address that browsers and phones use     | `http://localhost:8080` |
-| `PACER_LISTEN` | address to listen on                     | `:8080`                 |
-| `PACER_DATA`   | folder of the database                   | `/data`                 |
-| `PACER_WEATHER` | `off` stops looking up the weather       | on                      |
-| `TZ`           | time zone for dates                      | `Europe/Amsterdam`      |
+| variable        | what                                 | default                 |
+| --------------- | ------------------------------------ | ----------------------- |
+| `PACER_URL`     | address that browsers and phones use | `http://localhost:8080` |
+| `PACER_LISTEN`  | address to listen on                 | `:8080`                 |
+| `PACER_DATA`    | folder of the database               | `/data`                 |
+| `PACER_WEATHER` | `off` stops looking up the weather   | on                      |
+| `TZ`            | time zone for dates                  | `Europe/Amsterdam`      |
 
 Put a proxy that does HTTPS in front of it. A mounted folder has to be writable for user 1000.
 
@@ -40,16 +40,16 @@ phone, after logging in with a setup code.
 The app sends `Authorization: Bearer <key>`, with the key it got when pairing. Runs are `pacer.run/v1` documents,
 described in `docs/sync.md` of the app, and come back exactly as they were sent.
 
-| request                      | what                                                             |
-|------------------------------|------------------------------------------------------------------|
-| `POST /api/v1/link/scan`     | `{token}` from the QR code gives `{ticket, kind, browser, server}` |
-| `POST /api/v1/link/confirm`  | `{ticket, code, name}` gives `{key}` when pairing                |
-| `GET /api/v1/status`         | whether the key still works                                      |
-| `GET /api/v1/runs`           | id, start and distance of every run                              |
-| `GET /api/v1/runs/{id}`      | one run                                                          |
-| `PUT /api/v1/runs/{id}`      | store a run, may be gzipped; `410` when it was deleted on the site |
-| `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                            |
-| `DELETE /api/v1/device`      | unpair this phone                                                |
+| request                        | what                                                               |
+| ------------------------------ | ------------------------------------------------------------------ |
+| `POST /api/v1/link/scan`       | `{token}` from the QR code gives `{ticket, kind, browser, server}` |
+| `POST /api/v1/link/confirm`    | `{ticket, code, name}` gives `{key}` when pairing                  |
+| `GET /api/v1/status`           | whether the key still works                                        |
+| `GET /api/v1/runs`             | id, start and distance of every run                                |
+| `GET /api/v1/runs/{id}`        | one run                                                            |
+| `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site |
+| `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                |
+| `DELETE /api/v1/device`        | unpair this phone                                                  |
 
 ## Working on it
 
