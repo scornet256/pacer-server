@@ -178,6 +178,12 @@ type week struct {
 	Label     bool
 }
 
+// Number is the ISO week, as on calendars here: it starts on Monday, and week 1 has the first Thursday of the year.
+func (w week) Number() int {
+	_, number := w.Start.ISOWeek()
+	return number
+}
+
 const (
 	weeksShown  = 12
 	latestShown = 20 // the page shows as many of these as fit

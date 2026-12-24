@@ -54,6 +54,9 @@ func (w *server) imported(rw http.ResponseWriter, r *http.Request, done store.Im
 		w.added()
 	}
 	result := fmt.Sprintf("%d.%d.%d", done.Added, done.Known, done.Refused)
+	if done.Units {
+		result += ".units"
+	}
 	var large *http.MaxBytesError
 	switch {
 	case errors.Is(err, store.ErrNotPacer):
@@ -77,6 +80,7 @@ func importMessage(result string) string {
 	case "broken":
 		return "That file did not arrive whole, or is larger than 256 MB."
 	}
+	result, units := strings.CutSuffix(result, ".units")
 	var done store.Imported
 	if n, err := fmt.Sscanf(result, "%d.%d.%d", &done.Added, &done.Known, &done.Refused); n != 3 || err != nil {
 		return ""
@@ -88,7 +92,11 @@ func importMessage(result string) string {
 	if done.Refused > 0 {
 		parts = append(parts, fmt.Sprintf("%d could not be read", done.Refused))
 	}
-	return "Runs: " + strings.Join(parts, ", ") + "."
+	message := "Runs: " + strings.Join(parts, ", ") + "."
+	if units {
+		message += " The units are now as in the file."
+	}
+	return message
 }
 
 // useSetupCode logs in with the code of the server, and takes in a backup when there is one with it. This page is open

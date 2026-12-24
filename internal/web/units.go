@@ -1,8 +1,6 @@
 package web
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -13,42 +11,29 @@ import (
 	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
-const unitsKey = "units"
-
-// units is how numbers are written; the same choices as in the app.
+// units writes numbers the way that was chosen.
 type units struct {
-	Imperial bool `json:"imperial"`
-	Speed    bool `json:"speed"` // instead of pace
-	H12      bool `json:"h12"`
-	F        bool `json:"fahrenheit"`
+	store.Units
 
 	zone *time.Location
 }
 
 func (w *server) units(r *http.Request) units {
-	u := units{}
-	raw, err := w.store.Setting(r.Context(), unitsKey)
-	if err == nil {
-		err = json.Unmarshal(raw, &u)
-	}
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	u, err := w.store.Units(r.Context())
+	if err != nil {
 		slog.Error("reading the units failed", "error", err)
 	}
-	u.zone = w.Zone
-	return u
+	return units{Units: u, zone: w.Zone}
 }
 
 func (w *server) saveUnits(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxSmall)
-	raw, err := json.Marshal(units{
+	err := w.store.SaveUnits(r.Context(), store.Units{
 		Imperial: r.FormValue("distance") == "imperial",
 		Speed:    r.FormValue("speed") == "speed",
 		H12:      r.FormValue("clock") == "12",
 		F:        r.FormValue("temperature") == "f",
 	})
-	if err == nil {
-		err = w.store.PutSetting(r.Context(), unitsKey, raw)
-	}
 	if err != nil {
 		w.fail(rw, r, err)
 		return

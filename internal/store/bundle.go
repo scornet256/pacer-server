@@ -19,8 +19,9 @@ var ErrNotPacer = errors.New("not a Pacer export")
 // Imported counts what an import did.
 type Imported struct {
 	Added   int
-	Known   int // already here, left as they are
-	Refused int // damaged
+	Known   int  // already here, left as they are
+	Refused int  // damaged
+	Units   bool // the way numbers are written changed too
 }
 
 // Import adds the runs of an export of the app or of this server, or a single run. Who picks a file wants what is in
@@ -33,6 +34,7 @@ func (s *Store) Import(ctx context.Context, from io.Reader) (Imported, error) {
 	}
 	var file struct {
 		Schema string            `json:"schema"`
+		Units  json.RawMessage   `json:"units"`
 		Runs   []json.RawMessage `json:"runs"`
 	}
 	if json.Unmarshal(data, &file) != nil {
@@ -68,7 +70,8 @@ func (s *Store) Import(ctx context.Context, from io.Reader) (Imported, error) {
 		}
 		done.Added++
 	}
-	return done, nil
+	done.Units, err = s.importUnits(ctx, file.Units)
+	return done, err
 }
 
 // Export writes all runs in the format of the app, which can import it too.
@@ -77,9 +80,17 @@ func (s *Store) Export(ctx context.Context, to io.Writer, version string) error 
 	if err != nil {
 		return err
 	}
+	units, err := s.Units(ctx)
+	if err != nil {
+		return err
+	}
+	choices, err := json.Marshal(units)
+	if err != nil {
+		return err
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := fmt.Fprintf(to, `{"schema":%q,"exportedAt":%q,"deviceId":"pacer-server","appVersion":%q,"runs":[`,
-		exportSchema, now, version); err != nil {
+	if _, err := fmt.Fprintf(to, `{"schema":%q,"exportedAt":%q,"deviceId":"pacer-server","appVersion":%q,"units":%s,"runs":[`,
+		exportSchema, now, version, choices); err != nil {
 		return err
 	}
 	comma := ""

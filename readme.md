@@ -34,8 +34,9 @@ server, with the same `PACER_DATA`. Phones and browsers are listed in
 
 ## Files
 
-*Settings* exports all runs to one file and imports such a file, from here or from the app. That also works without a
-phone, after logging in with a setup code; the page for that code takes a backup along at once.
+*Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
+That also works without a phone, after logging in with a setup code; the page for that code takes a backup along at
+once.
 
 ## API
 

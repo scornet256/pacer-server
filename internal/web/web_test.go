@@ -338,11 +338,11 @@ func TestUnits(t *testing.T) {
 			}
 		}
 	}
-	u := units{Imperial: true, Speed: true}
+	u := units{Units: store.Units{Imperial: true, Speed: true}}
 	if got := u.Pace(360) + u.PaceUnit(); got != "6.2mph" {
 		t.Errorf("10 km/h is %s", got)
 	}
-	if got := (units{Imperial: true}).Pace(360); got != "9:39" {
+	if got := (units{Units: store.Units{Imperial: true}}).Pace(360); got != "9:39" {
 		t.Errorf("6:00 /km is %s /mi", got)
 	}
 }
@@ -429,6 +429,53 @@ func TestRestoreFromTheLoginPage(t *testing.T) {
 	}
 	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
 		t.Errorf("the restored run: %d", status)
+	}
+}
+
+func TestUnitsTravelWithTheFile(t *testing.T) {
+	s := start(t)
+	c := s.browser()
+	s.setup(c)
+	if err := s.store.SaveUnits(t.Context(), store.Units{F: true}); err != nil {
+		t.Fatal(err)
+	}
+	send := func(content string) string {
+		body, kind := s.form("file", content)
+		_, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind)
+		return text
+	}
+	// As the app writes it: without a temperature, so that one stays.
+	text := send(`{"schema":"pacer.export/v1","units":{"imperial":true,"speed":true,"h12":false},"runs":[]}`)
+	if got, _ := s.store.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+		t.Errorf("after an export of the app: %+v", got)
+	}
+	if !strings.Contains(text, "The units are now as in the file.") {
+		t.Error("the change is not mentioned")
+	}
+	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
+	if err := s.store.SaveUnits(t.Context(), store.Units{}); err != nil {
+		t.Fatal(err)
+	}
+	send(`{"schema":"pacer.export/v1","runs":[]}`)
+	send(`{"schema":"pacer.export/v1","units":"odd","runs":[]}`)
+	if got, _ := s.store.Units(t.Context()); got != (store.Units{}) {
+		t.Errorf("files without units changed them: %+v", got)
+	}
+	send(export)
+	if got, _ := s.store.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+		t.Errorf("after an export of the server: %+v", got)
+	}
+}
+
+func TestWeekNumbers(t *testing.T) {
+	for day, want := range map[string]int{"2026-12-21": 52, "2026-12-28": 53, "2027-01-04": 1, "2025-12-29": 1} {
+		start, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (week{Start: start}).Number(); got != want {
+			t.Errorf("%s is week %d, want %d", day, got, want)
+		}
 	}
 }
 

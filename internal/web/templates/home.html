@@ -21,12 +21,12 @@
 
 <section class="block t-weeks">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer weeks <span class="flag">--last</span> 12</span></div>
-  <h2 class="chart-title">Distance per week <small>{{ $.U.Unit }}, from Monday</small></h2>
+  <h2 class="chart-title">Distance per week <small>{{ $.U.Unit }}, by week number</small></h2>
   <div class="bars" role="list">
     {{ range .Data.Weeks }}
-    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ date "2 Jan" .Start }} – {{ date "2 Jan" .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="{{ date "2 January" .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
+    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ date "2 Jan" .Start }} – {{ date "2 Jan" .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}, from {{ date "2 January" .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
       <div class="bar-slot">{{ if .Label }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)">{{ $.U.Distance .DistanceM }}</span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
-      <span class="bar-x">{{ date "2/1" .Start }}</span>
+      <span class="bar-x">{{ .Number }}</span>
     </div>
     {{ end }}
   </div>
