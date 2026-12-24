@@ -27,6 +27,7 @@ type page struct {
 	Path    string // in the prompt, such as ~/runs
 	Tab     string
 	User    bool
+	U       units
 	TotalM  float64 // of all runs, for the bar
 	Host    string
 	Assets  string
@@ -44,16 +45,13 @@ var (
 
 func (w *server) parse() error {
 	funcs := template.FuncMap{
-		"km":        func(m float64) string { return fmt.Sprintf("%.2f", m/1000) },
-		"km0":       func(m float64) string { return fmt.Sprintf("%.0f", m/1000) },
 		"clock":     clock,
-		"pace":      pace,
 		"date":      func(layout string, t time.Time) string { return t.In(w.Zone).Format(layout) },
 		"hash":      func(id string) string { return id[:min(7, len(id))] },
 		"ago":       func(t time.Time) string { return ago(time.Since(t)) },
 		"icon":      icon,
 		"marathons": marathons,
-		"list":      func(items ...string) []string { return items },
+		"list":      func(items ...any) []any { return items },
 		"thousands": func(n int) string {
 			if n < 1000 {
 				return strconv.Itoa(n)
@@ -82,6 +80,7 @@ func (w *server) parse() error {
 
 func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name string, p page) {
 	p.Host, p.Assets, p.Version, p.Year, p.Dark, p.Light = w.host, w.assets, w.Version, time.Now().Year(), dark, light
+	p.U = w.units(r)
 	p.User = r.Context().Value(sessionKey{}) != nil
 	if p.User {
 		var err error
@@ -117,13 +116,6 @@ func clock(seconds float64) string {
 		return fmt.Sprintf("%d:%02d:%02d", total/3600, total%3600/60, total%60)
 	}
 	return fmt.Sprintf("%d:%02d", total/60, total%60)
-}
-
-func pace(seconds float64) string {
-	if seconds <= 0 {
-		return "–"
-	}
-	return clock(seconds)
 }
 
 // marathons tells how many marathons a distance is.
@@ -291,6 +283,7 @@ type interval struct {
 
 type splitRow struct {
 	run.Split
+	Partial bool
 	Percent int
 	Fastest bool
 }
@@ -299,6 +292,7 @@ type band [2]int64
 
 // chart is what run.js draws; every value is on the same clock, in milliseconds since the start.
 type chart struct {
+	Units    units        `json:"units"`
 	Duration int64        `json:"duration"`
 	Bands    []band       `json:"bands"`
 	Pace     []run.Sample `json:"pace"`
@@ -322,6 +316,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := chart{
+		Units:    w.units(r),
 		Duration: d.EndTime.Sub(d.StartTime).Milliseconds(),
 		Pace:     run.Downsample(d.PaceSeries(), chartPoints),
 		Cadence:  run.Downsample(d.CadenceSeries(), chartPoints),
@@ -344,14 +339,19 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 			strings.ToLower(s.Type), label, seconds, s.DistanceM, run.Pace(s.DistanceM, seconds),
 		})
 	}
-	splits := d.Splits()
+	sky, err := w.store.Weather(r.Context(), d.ID)
+	if err != nil {
+		slog.Error("reading the weather failed", "error", err)
+	}
+	u := w.units(r)
+	splits := d.Splits(u.UnitM())
 	fastest, slowest := math.Inf(1), 0.0
 	for _, s := range splits {
 		fastest, slowest = min(fastest, s.PaceS()), max(slowest, s.PaceS())
 	}
 	rows := make([]splitRow, len(splits))
 	for i, s := range splits {
-		rows[i] = splitRow{s, int(math.Round(100 * fastest / max(s.PaceS(), 1))), s.PaceS() == fastest}
+		rows[i] = splitRow{s, s.DistanceM < u.UnitM()-1, int(math.Round(100 * fastest / max(s.PaceS(), 1))), s.PaceS() == fastest}
 	}
 	steps := d.Steps()
 	stride := 0.0
@@ -364,7 +364,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.show(rw, r, http.StatusOK, "run", page{
 		Title: title, Path: "~/runs/" + d.ID[:7], Tab: "runs", Data: map[string]any{
-			"Run": d, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
+			"Run": d, "Weather": sky, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
 			"Cadence": d.Cadence(), "PaceS": run.Pace(d.Summary.RunDistanceM, d.Summary.MovingS), "HasMap": len(d.Track.T) > 1,
 		},
 	})
@@ -389,9 +389,13 @@ func (w *server) deleteRun(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/runs", http.StatusSeeOther)
 }
 
-// ---------- devices ----------
+// ---------- settings ----------
 
-func (w *server) devices(rw http.ResponseWriter, r *http.Request) {
+func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
+	w.showSettings(rw, r, http.StatusOK, "")
+}
+
+func (w *server) showSettings(rw http.ResponseWriter, r *http.Request, status int, message string) {
 	phones, err := w.store.Devices(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
@@ -402,8 +406,8 @@ func (w *server) devices(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	w.show(rw, r, http.StatusOK, "devices", page{Title: "Devices", Path: "~/devices", Tab: "devices", Data: map[string]any{
-		"Phones": phones, "Sessions": sessions, "This": r.Context().Value(sessionKey{}),
+	w.show(rw, r, status, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
+		"Phones": phones, "Sessions": sessions, "This": r.Context().Value(sessionKey{}), "Message": message,
 	}})
 }
 
@@ -426,7 +430,7 @@ func (w *server) remove(rw http.ResponseWriter, r *http.Request, work removal) {
 		w.fail(rw, r, err)
 		return
 	}
-	http.Redirect(rw, r, "/devices", http.StatusSeeOther)
+	http.Redirect(rw, r, "/settings", http.StatusSeeOther)
 }
 
 func (w *server) logout(rw http.ResponseWriter, r *http.Request) {
@@ -443,7 +447,7 @@ func (w *server) logout(rw http.ResponseWriter, r *http.Request) {
 // ---------- pairing and logging in ----------
 
 func (w *server) pair(rw http.ResponseWriter, r *http.Request) {
-	w.showLink(rw, r, link.Pair, page{Title: "Pair a phone", Path: "~/devices/pair", Tab: "devices"})
+	w.showLink(rw, r, link.Pair, page{Title: "Pair a phone", Path: "~/settings/pair", Tab: "settings"})
 }
 
 func (w *server) login(rw http.ResponseWriter, r *http.Request) {
@@ -466,7 +470,8 @@ func (w *server) login(rw http.ResponseWriter, r *http.Request) {
 func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kind, p page) {
 	started := w.links.Start(kind, browser(r.UserAgent()))
 	// The token comes after a #, so no server or proxy ever has it in a log.
-	code, err := qr.Encode(w.BaseURL+"/link#"+started.Token, qr.M)
+	address := w.BaseURL + "/link#" + started.Token
+	code, err := qr.Encode(address, qr.M)
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -481,7 +486,9 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 	}
 	w.cookie(rw, linkCookie, started.Browser, link.TTL)
 	p.Data = map[string]any{
-		"Kind": string(kind), "Squares": squares.String(), "Size": code.Size + 8, "Seconds": int(link.TTL.Seconds()),
+		"Kind": string(kind), "Squares": squares.String(),
+		"App":  template.URL("pacer:" + address), //nolint:gosec // our own address
+		"Size": code.Size + 8, "Seconds": int(link.TTL.Seconds()),
 	}
 	w.show(rw, r, http.StatusOK, "link", p)
 }
@@ -509,7 +516,7 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	case link.Scanned:
 		result["code"] = found.Code
 	case link.Done:
-		result["next"] = "/devices"
+		result["next"] = "/settings"
 		w.cookie(rw, linkCookie, "", 0)
 		if found.Kind == link.Login {
 			result["next"] = "/"
@@ -543,5 +550,5 @@ func (w *server) useSetupCode(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("setup code used")
-	http.Redirect(rw, r, "/devices/pair", http.StatusSeeOther)
+	http.Redirect(rw, r, "/settings/pair", http.StatusSeeOther)
 }

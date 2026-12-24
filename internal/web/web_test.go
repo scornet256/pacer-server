@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -83,7 +84,7 @@ func (s *site) setup(c *http.Client) {
 	}
 	form := url.Values{"code": {strings.ToLower(code)}}.Encode()
 	post := []string{"Content-Type", "application/x-www-form-urlencoded"}
-	if status, _, at := s.do(c, "POST", "/setup", "", []byte(form), post...); status != 200 || at != "/devices/pair" {
+	if status, _, at := s.do(c, "POST", "/setup", "", []byte(form), post...); status != 200 || at != "/settings/pair" {
 		s.Fatalf("setup: %d at %s", status, at)
 	}
 	if status, _, _ := s.do(s.browser(), "POST", "/setup", "", []byte(form), post...); status != 403 {
@@ -159,7 +160,7 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 	s := start(t)
 	first := s.browser()
 	s.setup(first)
-	key, _ := s.connect(first, "/devices/pair", "")["key"].(string)
+	key, _ := s.connect(first, "/settings/pair", "")["key"].(string)
 	if key == "" {
 		t.Fatal("the phone got no key")
 	}
@@ -190,12 +191,12 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 		t.Errorf("not logged in, but at %s", at)
 	}
 	s.connect(second, "/login", key)
-	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/devices"} {
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/settings"} {
 		if status, _, at := s.do(second, "GET", path, "", nil); status != 200 || at != path {
 			t.Errorf("%s: %d at %s", path, status, at)
 		}
 	}
-	if _, text, _ := s.do(second, "GET", "/devices", "", nil); strings.Contains(text, "<phone>") {
+	if _, text, _ := s.do(second, "GET", "/settings", "", nil); strings.Contains(text, "<phone>") {
 		t.Error("the name of a phone is not escaped")
 	}
 
@@ -226,7 +227,7 @@ func TestStrangersGetNothing(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)
 	c := s.browser()
-	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/devices", "/devices/pair"} {
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/settings", "/settings/pair", "/settings/export"} {
 		if _, _, at := s.do(c, "GET", path, "", nil); at != "/setup" {
 			t.Errorf("%s ends at %s", path, at)
 		}
@@ -287,9 +288,82 @@ func bomb(t *testing.T) []byte {
 	return out.Bytes()
 }
 
+func TestUnits(t *testing.T) {
+	s := start(t)
+	_, key, err := s.store.AddDevice(t.Context(), "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, raw, _ := example(t)
+	s.do(&http.Client{}, "PUT", "/api/v1/runs/"+id, key, raw)
+	c := s.browser()
+	s.setup(c)
+	for form, want := range map[string][]string{
+		"distance=metric&speed=pace&clock=24":    {" km", "/km"},
+		"distance=imperial&speed=pace&clock=12":  {" mi", "/mi", " PM"},
+		"distance=imperial&speed=speed&clock=24": {" mi", "mph"},
+	} {
+		if status, _, at := s.do(c, "POST", "/settings/units", "", []byte(form), "Content-Type", "application/x-www-form-urlencoded"); status != 200 || at != "/settings" {
+			t.Fatalf("saving: %d at %s", status, at)
+		}
+		_, text, _ := s.do(c, "GET", "/runs", "", nil)
+		for _, part := range want {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s: no %q on the page", form, part)
+			}
+		}
+	}
+	u := units{Imperial: true, Speed: true}
+	if got := u.Pace(360) + u.PaceUnit(); got != "6.2mph" {
+		t.Errorf("10 km/h is %s", got)
+	}
+	if got := (units{Imperial: true}).Pace(360); got != "9:39" {
+		t.Errorf("6:00 /km is %s /mi", got)
+	}
+}
+
+func TestFilesWithoutAPhone(t *testing.T) {
+	s := start(t)
+	c := s.browser()
+	s.setup(c)
+	id, raw, _ := example(t)
+	send := func(content []byte) (int, string) {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		part, err := form.CreateFormFile("file", "runs.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = part.Write(content)
+		_ = form.Close()
+		status, text, _ := s.do(c, "POST", "/settings/import", "", body.Bytes(), "Content-Type", form.FormDataContentType())
+		return status, text
+	}
+	if status, text := send(raw); status != 200 || !strings.Contains(text, "Runs: 1 imported.") {
+		t.Errorf("one run: %d", status)
+	}
+	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
+	if !json.Valid([]byte(export)) || strings.Count(export, id) != 1 {
+		t.Fatal("the export is not whole")
+	}
+	if _, text := send([]byte(export)); !strings.Contains(text, "0 imported, 1 already here") {
+		t.Error("a second import should change nothing")
+	}
+	s.do(c, "POST", "/runs/"+id+"/delete", "", nil)
+	if _, text := send([]byte(export)); !strings.Contains(text, "Runs: 1 imported.") {
+		t.Error("an import should bring back a deleted run")
+	}
+	if status, _ := send([]byte(`{"schema":"other"}`)); status != 422 {
+		t.Errorf("another file: %d", status)
+	}
+	if status, _ := send([]byte(`{"schema":"pacer.export/v1","runs":[{}]}`)); status != 200 {
+		t.Errorf("a damaged run: %d", status)
+	}
+}
+
 func TestTexts(t *testing.T) {
 	for got, want := range map[string]string{
-		clock(2537): "42:17", clock(3737): "1:02:17", clock(59.6): "1:00", pace(0): "–",
+		clock(2537): "42:17", clock(3737): "1:02:17", clock(59.6): "1:00",
 		marathons(4000): "9% of a marathon", marathons(42000): "a marathon", marathons(111000): "2.6 marathons",
 		ago(30 * time.Second): "just now", ago(time.Hour): "1 hour ago", ago(49 * time.Hour): "2 days ago",
 		browser("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"): "Firefox on Linux",

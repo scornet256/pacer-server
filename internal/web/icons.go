@@ -9,12 +9,13 @@ type removal func(context.Context, int64) error
 
 // The line icons of simoncor.net, plus a few in the same style.
 var icons = map[string]string{
-	"home":   `<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>`,
-	"runs":   `<path d="M3 12h4l3-7 4 14 3-7h4"/>`,
-	"phone":  `<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>`,
-	"branch": `<circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="7" r="2"/><path d="M7 7v10M17 9c0 4-10 2-10 6"/>`,
-	"exit":   `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
-	"screen": `<rect x="3" y="5" width="18" height="12" rx="1.500"/><path d="M9 21h6"/>`,
+	"home":    `<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>`,
+	"runs":    `<path d="M3 12h4l3-7 4 14 3-7h4"/>`,
+	"sliders": `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`,
+	"phone":   `<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>`,
+	"branch":  `<circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="7" r="2"/><path d="M7 7v10M17 9c0 4-10 2-10 6"/>`,
+	"exit":    `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
+	"screen":  `<rect x="3" y="5" width="18" height="12" rx="1.500"/><path d="M9 21h6"/>`,
 }
 
 func icon(name string) template.HTML {

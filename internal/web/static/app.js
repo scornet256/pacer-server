@@ -87,6 +87,9 @@
     fit();
   }
 
+  // choices are kept as soon as they are made
+  document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
+
   // the bars tell their week
   const tip = Object.assign(document.createElement("div"), { className: "tip", hidden: true });
   document.body.append(tip);

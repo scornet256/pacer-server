@@ -14,6 +14,8 @@ LABEL org.opencontainers.image.title="Pacer server"
 LABEL org.opencontainers.image.vendor="Simon Cornet"
 LABEL org.opencontainers.image.source="https://git.simoncor.net/simon/pacer-server"
 
+# for looking up the weather over HTTPS
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /pacer-server /pacer-server
 COPY --from=build --chown=1000:1000 /data /data
 

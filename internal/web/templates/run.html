@@ -5,16 +5,17 @@
 <section class="block t-head">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span></div>
   <h1 class="show-title">{{ .Title }}</h1>
-  <p class="show-role">{{ date "15:04" $r.StartTime }} – {{ date "15:04" $r.EndTime }} · {{ if $r.Schedule }}{{ $r.Schedule }}{{ else }}free run{{ end }}</p>
+  <p class="show-role">{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }} · {{ if $r.Schedule }}{{ $r.Schedule }}{{ else }}free run{{ end }}</p>
+  {{ with .Data.Weather }}<p class="weather"><span class="weather-icon" aria-hidden="true">{{ .Emoji }}</span>{{ .Words }}<span>{{ $.U.Temp . }}</span><span>wind {{ $.U.Wind .WindK }}</span></p>{{ end }}
   <dl class="stats">
-    <div class="is-main"><dt>distance</dt><dd>{{ km $r.Summary.DistanceM }} <small>km</small></dd></div>
+    <div class="is-main"><dt>distance</dt><dd>{{ $.U.Distance $r.Summary.DistanceM }} <small>{{ $.U.Unit }}</small></dd></div>
     <div class="is-main"><dt>time</dt><dd>{{ clock $r.Summary.DurationS }}</dd></div>
-    <div><dt>average pace</dt><dd>{{ pace .Data.PaceS }} <small>/km</small></dd></div>
+    <div><dt>average {{ $.U.PaceName }}</dt><dd>{{ $.U.Pace .Data.PaceS }} <small>{{ $.U.PaceUnit }}</small></dd></div>
     <div><dt>running time</dt><dd>{{ clock $r.Summary.MovingS }}</dd></div>
     <div><dt>breaks</dt><dd>{{ $r.Summary.Breaks }}{{ if $r.Summary.Breaks }} <small>{{ clock $r.Summary.BreakS }}</small>{{ end }}</dd></div>
-    <div><dt>walked</dt><dd>{{ km $r.Summary.WalkDistanceM }} <small>km</small></dd></div>
+    <div><dt>walked</dt><dd>{{ $.U.Distance $r.Summary.WalkDistanceM }} <small>{{ $.U.Unit }}</small></dd></div>
     <div><dt>steps</dt><dd>{{ if .Data.Steps }}{{ thousands .Data.Steps }}{{ else }}–{{ end }}</dd></div>
-    <div><dt>step length</dt><dd>{{ if .Data.Stride }}{{ printf "%.2f" .Data.Stride }} <small>m</small>{{ else }}–{{ end }}</dd></div>
+    <div><dt>step length</dt><dd>{{ if .Data.Stride }}{{ $.U.Step .Data.Stride }} <small>{{ $.U.Short }}</small>{{ else }}–{{ end }}</dd></div>
   </dl>
 </section>
 
@@ -27,20 +28,20 @@
 
 <section class="block t-charts">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer plot <span class="flag">--all</span></span></div>
-  <div class="chart" data-series="pace" data-title="Pace" data-unit="/km" data-summary="{{ pace .Data.PaceS }} /km"></div>
+  <div class="chart" data-series="pace" data-title="{{ if $.U.Speed }}Speed{{ else }}Pace{{ end }}" data-unit="{{ $.U.PaceUnit }}" data-summary="{{ $.U.Pace .Data.PaceS }} {{ $.U.PaceUnit }}"></div>
   {{ if .Data.Chart.Cadence }}<div class="chart" data-series="cadence" data-title="Cadence" data-unit="spm" data-summary="{{ printf "%.0f" .Data.Cadence }} spm"></div>{{ end }}
-  {{ if .Data.Chart.Altitude }}<div class="chart" data-series="altitude" data-title="Elevation" data-unit="m"></div>{{ end }}
-  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect a few metres of drift.{{ end }}</p>
+  {{ if .Data.Chart.Altitude }}<div class="chart" data-series="altitude" data-title="Elevation" data-unit="{{ $.U.Short }}"></div>{{ end }}
+  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect some drift.{{ end }}{{ if .Data.Weather }} Weather by <a href="https://open-meteo.com" rel="noreferrer">Open-Meteo</a>.{{ end }}</p>
 </section>
 
 <div class="t-tables">
   <section class="block">
     <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer splits</span></div>
     <table class="data splits">
-      <thead><tr><th>km</th><th><span class="sr">relative speed</span></th><th>pace</th></tr></thead>
+      <thead><tr><th>{{ $.U.Unit }}</th><th><span class="sr">relative speed</span></th><th>{{ $.U.PaceName }}</th></tr></thead>
       <tbody>
         {{ range .Data.Splits }}
-        <tr{{ if .Fastest }} class="is-best"{{ end }}><td>{{ if lt .DistanceM 999.0 }}{{ km .DistanceM }}{{ else }}{{ .Number }}{{ end }}</td><td><i style="width: {{ .Percent }}%"></i></td><td>{{ pace .PaceS }}{{ if .Fastest }} <span class="ref ref-live">fastest</span>{{ end }}</td></tr>
+        <tr{{ if .Fastest }} class="is-best"{{ end }}><td>{{ if .Partial }}{{ $.U.Distance .DistanceM }}{{ else }}{{ .Number }}{{ end }}</td><td><i style="width: {{ .Percent }}%"></i></td><td>{{ $.U.Pace .PaceS }}{{ if .Fastest }} <span class="ref ref-live">fastest</span>{{ end }}</td></tr>
         {{ end }}
       </tbody>
     </table>
@@ -48,9 +49,9 @@
   <section class="block">
     <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer intervals</span></div>
     <table class="data intervals">
-      <thead><tr><th>part</th><th>time</th><th>km</th><th>pace</th></tr></thead>
+      <thead><tr><th>part</th><th>time</th><th>{{ $.U.Unit }}</th><th>{{ $.U.PaceName }}</th></tr></thead>
       <tbody>
-        {{ range .Data.Intervals }}<tr><td><i class="dot is-{{ .Kind }}"></i>{{ .Label }}</td><td>{{ clock .DurationS }}</td><td>{{ km .DistanceM }}</td><td>{{ if eq .Kind "stand" }}–{{ else }}{{ pace .PaceS }}{{ end }}</td></tr>{{ end }}
+        {{ range .Data.Intervals }}<tr><td><i class="dot is-{{ .Kind }}"></i>{{ .Label }}</td><td>{{ clock .DurationS }}</td><td>{{ $.U.Distance .DistanceM }}</td><td>{{ if eq .Kind "stand" }}–{{ else }}{{ $.U.Pace .PaceS }}{{ end }}</td></tr>{{ end }}
       </tbody>
     </table>
   </section>

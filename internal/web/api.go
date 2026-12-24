@@ -231,6 +231,7 @@ func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, device int6
 		apiFail(rw, err)
 		return
 	}
+	w.added()
 	slog.Info("run received", "run", doc.ID, "device", device)
 	rw.WriteHeader(http.StatusNoContent)
 }

@@ -2,9 +2,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,12 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata"
 
-	"git.simoncor.net/simon/pacer-server/internal/run"
 	"git.simoncor.net/simon/pacer-server/internal/store"
+	"git.simoncor.net/simon/pacer-server/internal/weather"
 	"git.simoncor.net/simon/pacer-server/internal/web"
 )
 
@@ -35,6 +34,7 @@ environment:
   PACER_LISTEN       address to listen on (:8080)
   PACER_URL          address people and phones use, such as https://pacer.example.com (http://localhost:8080)
   PACER_DATA         folder for the database (./data)
+  PACER_WEATHER      off: do not look up the weather of runs at open-meteo.com
   TZ                 time zone for dates (Europe/Amsterdam)
 `
 
@@ -113,7 +113,21 @@ func serve(ctx context.Context) error {
 			}
 			slog.Info("no phone is paired yet, log in with this one-time code", "code", code, "at", base+"/setup")
 		}
-		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version}, s)
+		wake := make(chan struct{}, 1)
+		added := func() {
+			select {
+			case wake <- struct{}{}:
+			default: // it is on its way already
+			}
+		}
+		// On its own context: it has to be done before the database closes.
+		background, cancel := context.WithCancel(ctx)
+		var work sync.WaitGroup
+		defer func() { cancel(); work.Wait() }()
+		if env("PACER_WEATHER", "on") != "off" {
+			work.Go(func() { weather.New().Keep(background, s, wake) })
+		}
+		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version, Added: added}, s)
 		if err != nil {
 			return err
 		}
@@ -140,37 +154,16 @@ func serve(ctx context.Context) error {
 }
 
 func importFile(ctx context.Context, s *store.Store, name string) error {
-	data, err := os.ReadFile(name) //nolint:gosec // the file the user named
+	file, err := os.Open(name) //nolint:gosec // the file the user named
 	if err != nil {
 		return err
 	}
-	var export struct {
-		Schema string            `json:"schema"`
-		Runs   []json.RawMessage `json:"runs"`
-	}
-	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&export); err != nil {
+	defer func() { _ = file.Close() }()
+	done, err := s.Import(ctx, file)
+	if err != nil {
 		return err
 	}
-	if export.Schema != "pacer.export/v1" {
-		return fmt.Errorf("%s is not a Pacer export", name)
-	}
-	added := 0
-	for _, raw := range export.Runs {
-		doc, err := run.Parse(raw)
-		if err != nil {
-			return err
-		}
-		if doc.Demo {
-			continue
-		}
-		if err := s.SaveRun(ctx, doc, raw); errors.Is(err, store.ErrDeleted) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		added++
-	}
-	fmt.Printf("%d runs imported\n", added)
+	fmt.Printf("%d runs imported, %d already here, %d could not be read\n", done.Added, done.Known, done.Refused)
 	return nil
 }
 

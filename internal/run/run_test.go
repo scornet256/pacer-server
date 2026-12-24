@@ -55,7 +55,7 @@ func TestSameNumbersAsTheApp(t *testing.T) {
 			if got := d.Steps(); got != want.Steps {
 				t.Errorf("steps: got %d, want %d", got, want.Steps)
 			}
-			splits := d.Splits()
+			splits := d.Splits(1000)
 			if len(splits) != len(want.Splits) {
 				t.Fatalf("splits: got %d, want %d", len(splits), len(want.Splits))
 			}
@@ -145,7 +145,7 @@ func TestParseRefuses(t *testing.T) {
 
 func TestEmptyTrack(t *testing.T) {
 	d := &Document{StartTime: time.Unix(0, 0), EndTime: time.Unix(60, 0)}
-	if d.Outline() != "" || len(d.Splits()) != 0 || d.Steps() != 0 || len(d.Lines()) != 0 || len(d.PaceSeries()) != 0 {
+	if d.Outline() != "" || len(d.Splits(1000)) != 0 || d.Steps() != 0 || len(d.Lines()) != 0 || len(d.PaceSeries()) != 0 {
 		t.Error("a run without points should have nothing to show")
 	}
 }

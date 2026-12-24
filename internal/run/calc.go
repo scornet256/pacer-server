@@ -23,7 +23,7 @@ func (s Sample) MarshalJSON() ([]byte, error) {
 	return fmt.Appendf(nil, "[%d,%.1f]", s.T, *s.V), nil
 }
 
-// Split is one kilometre of running; the last one may be shorter.
+// Split is one kilometre or mile of running; the last one may be shorter.
 type Split struct {
 	Number    int
 	DistanceM float64
@@ -57,9 +57,8 @@ func distance(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * radius * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
-// Splits per kilometre, over the running segments only.
-func (d *Document) Splits() []Split {
-	const unit = 1000.0
+// Splits per unit of so many metres, over the running segments only.
+func (d *Document) Splits(unit float64) []Split {
 	kinds, t := d.kinds(), d.Track
 	var splits []Split
 	var dist, ms float64
@@ -72,7 +71,7 @@ func (d *Document) Splits() []Split {
 		dist += step
 		ms += stepMs
 		if dist >= unit {
-			// The time at exactly one kilometre; the rest carries over.
+			// The time at exactly one unit; the rest carries over.
 			over := dist - unit
 			overMs := stepMs * over / step
 			splits = append(splits, Split{len(splits) + 1, unit, time.Duration(ms-overMs) * time.Millisecond})

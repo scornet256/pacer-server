@@ -15,6 +15,7 @@
         <li data-step="scanned">Type the 6 digits that appear here into the app.</li>
         <li data-step="done">{{ if eq .Data.Kind "pair" }}Your runs start to sync.{{ else }}This browser is logged in.{{ end }}</li>
       </ol>
+      <p class="link-app"><a class="button is-primary" href="{{ .Data.App }}">open Pacer on this phone</a></p>
       <p class="link-left"><span class="hc"></span></p>
       {{ if eq .Data.Kind "login" }}<p class="link-help">No phone at hand? <a href="/setup">Use a setup code</a>.</p>{{ end }}
     </div>

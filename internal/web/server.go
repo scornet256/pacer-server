@@ -32,6 +32,7 @@ type Config struct {
 	BaseURL string
 	Zone    *time.Location
 	Version string
+	Added   func() // called when runs came in
 }
 
 type server struct {
@@ -89,10 +90,13 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("GET /runs/{id}", w.user(w.run))
 	mux.Handle("GET /runs/{id}/download", w.user(w.download))
 	mux.Handle("POST /runs/{id}/delete", w.user(w.deleteRun))
-	mux.Handle("GET /devices", w.user(w.devices))
-	mux.Handle("GET /devices/pair", w.user(w.pair))
-	mux.Handle("POST /devices/{id}/remove", w.user(w.removeDevice))
-	mux.Handle("POST /sessions/{id}/remove", w.user(w.removeSession))
+	mux.Handle("GET /settings", w.user(w.settings))
+	mux.Handle("POST /settings/units", w.user(w.saveUnits))
+	mux.Handle("GET /settings/export", w.user(w.export))
+	mux.Handle("POST /settings/import", w.user(w.importRuns))
+	mux.Handle("GET /settings/pair", w.user(w.pair))
+	mux.Handle("POST /settings/phones/{id}/remove", w.user(w.removeDevice))
+	mux.Handle("POST /settings/browsers/{id}/remove", w.user(w.removeSession))
 	mux.Handle("POST /logout", w.user(w.logout))
 	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) { w.fail(rw, r, store.ErrNotFound) })
 

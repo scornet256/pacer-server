@@ -1,0 +1,50 @@
+{{ define "layout" }}tiles-settings{{ end }}
+{{ define "main" }}
+<section class="block t-units">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cat units.conf</span></div>
+  <h1 class="show-title">Units</h1>
+  <form class="choices" method="post" action="/settings/units" data-instant>
+    <fieldset><legend>Distance</legend><div class="choice">{{ template "choice" (list "distance" "metric" "metric" (not .U.Imperial)) }}{{ template "choice" (list "distance" "imperial" "imperial" .U.Imperial) }}</div></fieldset>
+    <fieldset><legend>Show</legend><div class="choice">{{ template "choice" (list "speed" "pace" "pace" (not .U.Speed)) }}{{ template "choice" (list "speed" "speed" "speed" .U.Speed) }}</div></fieldset>
+    <fieldset><legend>Clock</legend><div class="choice">{{ template "choice" (list "clock" "24" "24 hours" (not .U.H12)) }}{{ template "choice" (list "clock" "12" "12 hours" .U.H12) }}</div></fieldset>
+    <fieldset><legend>Temperature</legend><div class="choice">{{ template "choice" (list "temperature" "c" "°C" (not .U.F)) }}{{ template "choice" (list "temperature" "f" "°F" .U.F) }}</div></fieldset>
+    <noscript><button class="button">save</button></noscript>
+  </form>
+</section>
+<section class="block t-files">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cp runs.json backup/</span></div>
+  <h2 class="show-title">Files</h2>
+  <p class="files-hint">One file with all runs, the same kind the app makes. Importing only adds what is not here yet.</p>
+  {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
+  <div class="files">
+    <a class="button" href="/settings/export">export runs</a>
+    <form method="post" action="/settings/import" enctype="multipart/form-data" data-instant>
+      <label class="button"><input type="file" name="file" accept=".json,application/json" required><span>import runs</span></label>
+      <noscript><button class="button">send</button></noscript>
+    </form>
+  </div>
+</section>
+<section class="block">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls phones/</span></div>
+  <h2 class="show-title">Phones</h2>
+  <ul class="things">
+    {{ range .Data.Phones }}
+    <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired {{ date "2 January 2006" .Created }} · last seen {{ ago .Seen }}</small></div>
+      <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="Unpair {{ .Name }}? It stops syncing, and browsers it logged in are logged out. Runs stay on the server."><button class="button is-danger">unpair</button></form></li>
+    {{ else }}<li class="empty">No phone is paired yet.</li>{{ end }}
+  </ul>
+  <a class="button is-primary" href="/settings/pair">pair a phone</a>
+</section>
+<section class="block">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">who</span></div>
+  <h2 class="show-title">Browsers</h2>
+  <ul class="things">
+    {{ $this := .Data.This }}
+    {{ range .Data.Sessions }}
+    <li>{{ icon "screen" }}<div><strong>{{ .Agent }}</strong>{{ if eq .ID $this }} <span class="ref ref-live">this one</span>{{ end }}<small>logged in {{ date "2 January 2006" .Created }} · last seen {{ ago .Seen }}</small></div>
+      {{ if eq .ID $this }}<form method="post" action="/logout"><button class="button">log out</button></form>{{ else }}<form method="post" action="/settings/browsers/{{ .ID }}/remove"><button class="button">log out</button></form>{{ end }}</li>
+    {{ end }}
+  </ul>
+</section>
+{{ end }}
+{{ define "choice" }}<label><input type="radio" name="{{ index . 0 }}" value="{{ index . 1 }}"{{ if index . 3 }} checked{{ end }}><span>{{ index . 2 }}</span></label>{{ end }}

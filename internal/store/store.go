@@ -48,6 +48,9 @@ CREATE TABLE sessions (
 	device INTEGER REFERENCES devices (id) ON DELETE CASCADE, created INTEGER NOT NULL, seen INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL, updated INTEGER NOT NULL) STRICT;
+`, `
+-- NULL: there is no weather to be had for this run
+CREATE TABLE weather (run TEXT PRIMARY KEY REFERENCES runs (id) ON DELETE CASCADE, weather TEXT) STRICT;
 `}
 
 // Store is the database.
@@ -135,8 +138,12 @@ func (s *Store) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 		if gone > 0 {
 			return ErrDeleted
 		}
-		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO runs (id, start, name, schedule, distance_m, run_distance_m,
-			duration_s, moving_s, breaks, outline, uploaded, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		_, err := tx.ExecContext(ctx, `INSERT INTO runs (id, start, name, schedule, distance_m, run_distance_m,
+			duration_s, moving_s, breaks, outline, uploaded, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET start = excluded.start, name = excluded.name, schedule = excluded.schedule,
+			distance_m = excluded.distance_m, run_distance_m = excluded.run_distance_m, duration_s = excluded.duration_s,
+			moving_s = excluded.moving_s, breaks = excluded.breaks, outline = excluded.outline,
+			uploaded = excluded.uploaded, document = excluded.document`,
 			d.ID, d.StartTime.UnixMilli(), d.Name, d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
 			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), packed.Bytes())
 		return err

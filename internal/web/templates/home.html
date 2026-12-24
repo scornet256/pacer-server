@@ -4,16 +4,16 @@
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer stats</span></div>
   {{ with .Data.All }}
   <div class="hero">
-    <h1 class="hero-number">{{ km0 .DistanceM }}<small>km</small></h1>
-    <p class="tagline">{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ clock .MovingS }} running · {{ pace .PaceS }} /km</p>
+    <h1 class="hero-number">{{ $.U.Whole .DistanceM }}<small>{{ $.U.Unit }}</small></h1>
+    <p class="tagline">{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ clock .MovingS }} running · {{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</p>
   </div>
   {{ end }}
   <div class="periods">
     {{ range .Data.Totals }}
     <div class="period-card">
       <div class="k">{{ .Name }}</div>
-      <div class="v">{{ km .DistanceM }} <small>km</small></div>
-      <div class="d">{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}{{ if .Runs }}<span> · {{ pace .PaceS }} /km</span>{{ end }}</div>
+      <div class="v">{{ $.U.Distance .DistanceM }} <small>{{ $.U.Unit }}</small></div>
+      <div class="d">{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}{{ if .Runs }}<span> · {{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>{{ end }}</div>
     </div>
     {{ end }}
   </div>
@@ -21,11 +21,11 @@
 
 <section class="block t-weeks">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer weeks <span class="flag">--last</span> 12</span></div>
-  <h2 class="chart-title">Distance per week <small>km, from Monday</small></h2>
+  <h2 class="chart-title">Distance per week <small>{{ $.U.Unit }}, from Monday</small></h2>
   <div class="bars" role="list">
     {{ range .Data.Weeks }}
-    <div class="bar" role="listitem" tabindex="0" data-tip="{{ km .DistanceM }} km" data-tip-label="{{ date "2 Jan" .Start }} – {{ date "2 Jan" .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="{{ date "2 January" .Start }}: {{ km .DistanceM }} km">
-      <div class="bar-slot">{{ if .Label }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)">{{ km .DistanceM }}</span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
+    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ date "2 Jan" .Start }} – {{ date "2 Jan" .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="{{ date "2 January" .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
+      <div class="bar-slot">{{ if .Label }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)">{{ $.U.Distance .DistanceM }}</span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
       <span class="bar-x">{{ date "2/1" .Start }}</span>
     </div>
     {{ end }}
@@ -44,11 +44,11 @@
           <div class="commit-head">
             <span class="hash">{{ hash .ID }}</span>
             {{ if eq $i 0 }}<span class="ref ref-head">HEAD → latest</span>{{ end }}
-            <span class="period">{{ date "2 Jan, 15:04" .Start }}</span>
+            <span class="period">{{ date "2 Jan" .Start }}, {{ $.U.Time .Start }}</span>
           </div>
-          <div class="subject">{{ km .DistanceM }} km <span class="in">in</span> {{ clock .DurationS }}</div>
+          <div class="subject">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }} <span class="in">in</span> {{ clock .DurationS }}</div>
           <div class="stack">
-            <span class="chip">{{ pace .PaceS }} /km</span>
+            <span class="chip">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
             <span class="chip">{{ if .Schedule }}{{ .Schedule }}{{ else }}free run{{ end }}</span>
             {{ if .Breaks }}<span class="chip">{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}</span>{{ end }}
           </div>
@@ -60,7 +60,7 @@
   </ol>
   <p class="more"><a href="/runs">all runs →</a></p>
   {{ else }}
-  <div class="output prose"><p>No runs yet. <a href="/devices/pair">Pair a phone</a>, and they show up here after the first sync.</p></div>
+  <div class="output prose"><p>No runs yet. <a href="/settings/pair">Pair a phone</a>, and they show up here after the first sync.</p></div>
   {{ end }}
 </section>
 {{ end }}

@@ -21,10 +21,10 @@
         {{ if .User }}
         <a class="tab{{ if eq .Tab "home" }} active{{ end }}" href="/"{{ if eq .Tab "home" }} aria-current="page"{{ end }}>{{ icon "home" }}<span>home</span></a>
         <a class="tab{{ if eq .Tab "runs" }} active{{ end }}" href="/runs"{{ if eq .Tab "runs" }} aria-current="page"{{ end }}>{{ icon "runs" }}<span>runs</span></a>
-        <a class="tab{{ if eq .Tab "devices" }} active{{ end }}" href="/devices"{{ if eq .Tab "devices" }} aria-current="page"{{ end }}>{{ icon "phone" }}<span>devices</span></a>
+        <a class="tab{{ if eq .Tab "settings" }} active{{ end }}" href="/settings"{{ if eq .Tab "settings" }} aria-current="page"{{ end }}>{{ icon "sliders" }}<span>settings</span></a>
         {{ else }}<span class="tab brand">{{ icon "runs" }}pacer</span>{{ end }}
       </nav>
-      {{ if .TotalM }}<div class="odometer">{{ icon "runs" }}<strong>{{ km0 .TotalM }} km</strong><span>that's {{ marathons .TotalM }}</span></div>{{ end }}
+      {{ if .TotalM }}<div class="odometer">{{ icon "runs" }}<strong>{{ $.U.Whole .TotalM }} {{ $.U.Unit }}</strong><span>that's {{ marathons .TotalM }}</span></div>{{ end }}
       <div class="bar-end">
         <div class="palette">
           <button class="palette-toggle" type="button" aria-expanded="false" aria-controls="palette-panel" aria-label="Colour palette">
