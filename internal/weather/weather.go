@@ -23,6 +23,7 @@ type Weather struct {
 	Code  int     `json:"code"` // WMO 4677, as Open-Meteo uses it
 	TempC float64 `json:"tempC"`
 	WindK float64 `json:"windKmh"`
+	From  int     `json:"windFrom"` // degrees, 0 is a wind from the north
 	Day   bool    `json:"day"`
 }
 
@@ -60,7 +61,7 @@ func (c *Client) At(ctx context.Context, lat, lon float64, at time.Time) (*Weath
 	day := at.Format(time.DateOnly)
 	query := url.Values{
 		"latitude": {fmt.Sprintf("%.1f", lat)}, "longitude": {fmt.Sprintf("%.1f", lon)},
-		"hourly":     {"temperature_2m,weather_code,wind_speed_10m,is_day"},
+		"hourly":     {"temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"},
 		"start_date": {day}, "end_date": {day}, "timezone": {"GMT"},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"?"+query.Encode(), nil)
@@ -81,6 +82,7 @@ func (c *Client) At(ctx context.Context, lat, lon float64, at time.Time) (*Weath
 			Temp []*float64 `json:"temperature_2m"`
 			Code []*int     `json:"weather_code"`
 			Wind []*float64 `json:"wind_speed_10m"`
+			From []*int     `json:"wind_direction_10m"`
 			Day  []*int     `json:"is_day"`
 		} `json:"hourly"`
 	}
@@ -88,12 +90,14 @@ func (c *Client) At(ctx context.Context, lat, lon float64, at time.Time) (*Weath
 		return nil, err
 	}
 	h, hour := answer.Hourly, at.Hour()
-	if min(len(h.Time), len(h.Temp), len(h.Code), len(h.Wind), len(h.Day)) <= hour ||
+	if min(len(h.Time), len(h.Temp), len(h.Code), len(h.Wind), len(h.From), len(h.Day)) <= hour ||
 		h.Time[hour] != at.Format("2006-01-02T15:04") ||
-		h.Temp[hour] == nil || h.Code[hour] == nil || h.Wind[hour] == nil || h.Day[hour] == nil {
+		h.Temp[hour] == nil || h.Code[hour] == nil || h.Wind[hour] == nil || h.From[hour] == nil || h.Day[hour] == nil {
 		return nil, ErrUnknown
 	}
-	return &Weather{Code: *h.Code[hour], TempC: *h.Temp[hour], WindK: *h.Wind[hour], Day: *h.Day[hour] == 1}, nil
+	return &Weather{
+		Code: *h.Code[hour], TempC: *h.Temp[hour], WindK: *h.Wind[hour], From: *h.From[hour], Day: *h.Day[hour] == 1,
+	}, nil
 }
 
 // Keep adds the weather to runs that have none: at the start, whenever wake gets a signal, and every few hours for
@@ -203,6 +207,15 @@ func (w Weather) Words() string {
 		return "thunderstorm"
 	}
 }
+
+// Compass names where the wind comes from, such as SW.
+func (w Weather) Compass() string {
+	names := [...]string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
+	return names[(w.From%360*2+45)/90%len(names)]
+}
+
+// Arrow is how far to turn an arrow that points up, to have it point where the wind blows to.
+func (w Weather) Arrow() int { return (w.From + 180) % 360 }
 
 // Fahrenheit is TempC the other way.
 func (w Weather) Fahrenheit() float64 { return math.Round(w.TempC*9/5 + 32) }

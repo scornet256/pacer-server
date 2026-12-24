@@ -26,8 +26,9 @@ func hours(day, temp string) string {
 		times[i], temps[i], ones[i] = fmt.Sprintf(`"%sT%02d:00"`, day, i), "1", "1"
 	}
 	temps[18] = temp
-	return fmt.Sprintf(`{"hourly":{"time":[%s],"temperature_2m":[%s],"weather_code":[%s],"wind_speed_10m":[%s],"is_day":[%s]}}`,
-		strings.Join(times, ","), strings.Join(temps, ","), strings.Join(ones, ","), strings.Join(ones, ","), strings.Join(ones, ","))
+	return fmt.Sprintf(`{"hourly":{"time":[%s],"temperature_2m":[%s],"weather_code":[%s],"wind_speed_10m":[%s],"wind_direction_10m":[%s],"is_day":[%s]}}`,
+		strings.Join(times, ","), strings.Join(temps, ","), strings.Join(ones, ","), strings.Join(ones, ","),
+		strings.Join(ones, ","), strings.Join(ones, ","))
 }
 
 func TestClosestHourAndNoExactPlace(t *testing.T) {
@@ -54,6 +55,17 @@ func TestNotKnownYet(t *testing.T) {
 	c = fake(t, func(*http.Request) string { return `{"hourly":{}}` })
 	if _, err := c.At(context.Background(), 52, 4, now); !errors.Is(err, ErrUnknown) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestWindDirection(t *testing.T) {
+	for from, want := range map[int]string{0: "N", 22: "N", 23: "NE", 90: "E", 180: "S", 225: "SW", 337: "NW", 338: "N", 360: "N"} {
+		if got := (Weather{From: from}).Compass(); got != want {
+			t.Errorf("%d: got %s, want %s", from, got, want)
+		}
+	}
+	if got := (Weather{From: 270}).Arrow(); got != 90 {
+		t.Errorf("a west wind should point east, not %d", got)
 	}
 }
 
