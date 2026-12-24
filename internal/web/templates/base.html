@@ -42,6 +42,7 @@
             </div>
           </div>
         </div>
+        {{ if .User }}<form method="post" action="/logout"><button class="logout" title="log out" aria-label="Log out">{{ icon "exit" }}</button></form>{{ end }}
       </div>
     </header>
     <main class="tiles {{ block "layout" . }}{{ end }}">

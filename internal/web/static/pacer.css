@@ -6,7 +6,10 @@
 .odometer .icon { color: var(--green); }
 .odometer strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .odometer span::before { content: "·"; margin-right: 0.4em; }
-.bar-end { grid-column: 3; }
+.bar-end { grid-column: 3; gap: 8px; }
+.logout { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; color: var(--subtext1); background: var(--surface0); border: 0; border-radius: 6px; cursor: pointer; }
+.logout:hover { color: var(--red); background: var(--surface1); }
+.logout .icon { width: 18px; height: 18px; }
 .tab.brand { color: var(--text); }
 .k-red { color: var(--red); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -182,7 +185,7 @@ i.is-stand { background: var(--overlay1); }
 .things small { display: block; font-size: 14px; color: var(--subtext0); }
 .things .empty { color: var(--subtext0); }
 .tiles-settings .show-title { font-size: 30px; }
-.choices { display: flex; flex-wrap: wrap; gap: 16px 40px; margin-top: 18px; }
+.choices { display: grid; grid-template-columns: repeat(2, max-content); gap: 16px 40px; margin-top: 18px; }
 .choices fieldset { margin: 0; padding: 0; border: 0; }
 .choices legend { padding: 0 0 6px; font-size: 14px; color: var(--subtext0); }
 .files { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
@@ -273,6 +276,7 @@ i.is-stand { background: var(--overlay1); }
   .tab .icon { width: 20px; height: 20px; }
   .tab:not(.brand) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .palette-option { height: 44px; }
+  .choices { grid-template-columns: 1fr; }
   .block { padding: 16px 16px 20px; }
   .t-map { padding: 0; min-height: 340px; }
   .gitlog { margin: 0 -8px; }
