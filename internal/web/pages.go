@@ -495,11 +495,10 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 	w.show(rw, r, http.StatusOK, "link", p)
 }
 
-// linkOpened is for who scans the QR code with the camera instead of with Pacer.
+// linkOpened is for who scans the QR code with the camera instead of with Pacer. The token is after the #, which only
+// the browser knows, so app.js makes the button.
 func (w *server) linkOpened(rw http.ResponseWriter, r *http.Request) {
-	w.show(rw, r, http.StatusOK, "error", page{Title: "Scan this with Pacer", Path: "~", Data: map[string]string{
-		"Text": "Open Pacer on your phone, go to Settings, then Server, and tap Scan.",
-	}})
+	w.show(rw, r, http.StatusOK, "open", page{Title: "Continue in Pacer", Path: "~"})
 }
 
 func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {

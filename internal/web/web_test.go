@@ -467,6 +467,14 @@ func TestUnitsTravelWithTheFile(t *testing.T) {
 	}
 }
 
+func TestCodeScannedWithTheCamera(t *testing.T) {
+	s := start(t)
+	status, text, _ := s.do(s.browser(), "GET", "/link", "", nil)
+	if status != http.StatusOK || !strings.Contains(text, "data-open-app") {
+		t.Errorf("got %d without a way into the app", status)
+	}
+}
+
 func TestWeekNumbers(t *testing.T) {
 	for day, want := range map[string]int{"2026-12-21": 52, "2026-12-28": 53, "2027-01-04": 1, "2025-12-29": 1} {
 		start, err := time.Parse(time.DateOnly, day)

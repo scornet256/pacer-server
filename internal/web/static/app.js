@@ -96,6 +96,13 @@
     input.addEventListener("change", () => { name.textContent = input.files[0]?.name || "choose a file"; });
   });
 
+  // the QR code was scanned with the camera: hand it on to the app
+  const open = document.querySelector("[data-open-app]");
+  if (open && location.hash.length > 1) {
+    open.querySelector("a").href = `pacer:${location.href}`;
+    open.hidden = false;
+  }
+
   // the bars tell their week
   const tip = Object.assign(document.createElement("div"), { className: "tip", hidden: true });
   document.body.append(tip);
