@@ -3,7 +3,7 @@
 <section class="block t-units">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cat units.conf</span></div>
   <h1 class="show-title">Units</h1>
-  <form class="choices" method="post" action="/settings/units" data-instant>
+  <form class="choices" method="post" action="/settings/units" data-in-place>
     <fieldset><legend>Distance</legend><div class="choice">{{ template "choice" (list "distance" "metric" "metric" (not .U.Imperial)) }}{{ template "choice" (list "distance" "imperial" "imperial" .U.Imperial) }}</div></fieldset>
     <fieldset><legend>Show</legend><div class="choice">{{ template "choice" (list "speed" "pace" "pace" (not .U.Speed)) }}{{ template "choice" (list "speed" "speed" "speed" .U.Speed) }}</div></fieldset>
     <fieldset><legend>Clock</legend><div class="choice">{{ template "choice" (list "clock" "24" "24 hours" (not .U.H12)) }}{{ template "choice" (list "clock" "12" "12 hours" .U.H12) }}</div></fieldset>

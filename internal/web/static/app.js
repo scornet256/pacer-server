@@ -87,7 +87,26 @@
     fit();
   }
 
-  // choices are kept as soon as they are made
+  // choices are saved in place, one after the other; the distance in the bar is the only thing here that changes with them
+  const units = document.querySelector("form[data-in-place]");
+  if (units) {
+    let saving = Promise.resolve();
+    const save = async () => {
+      try {
+        const answer = await fetch(units.action, { method: "POST", body: new URLSearchParams(new FormData(units)) });
+        // Anything else, such as the login page, has to be seen.
+        if (!answer.ok || new URL(answer.url).pathname !== "/settings") throw new Error("not saved");
+        const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+        const total = page.querySelector(".odometer strong");
+        if (total) document.querySelector(".odometer strong").textContent = total.textContent;
+      } catch (e) {
+        units.submit();
+      }
+    };
+    units.addEventListener("change", () => { saving = saving.then(save); });
+  }
+
+  // a chosen file is sent right away
   document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
 
   // a chosen file is shown by its name
