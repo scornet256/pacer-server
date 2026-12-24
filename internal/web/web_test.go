@@ -394,6 +394,11 @@ func TestBackFromTheSetupPage(t *testing.T) {
 	if !back() {
 		t.Error("no way back to the QR code")
 	}
+	c := s.browser()
+	s.setup(c)
+	if _, _, at := s.do(c, "GET", "/setup", "", nil); at != "/settings/pair" {
+		t.Errorf("someone who is logged in ends at %s", at)
+	}
 }
 
 func TestRestoreFromTheLoginPage(t *testing.T) {

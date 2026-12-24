@@ -526,7 +526,14 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	answer(rw, http.StatusOK, result)
 }
 
-func (w *server) setup(rw http.ResponseWriter, r *http.Request) { w.showSetup(rw, r, http.StatusOK) }
+func (w *server) setup(rw http.ResponseWriter, r *http.Request) {
+	if w.session(r) != 0 {
+		// Logged in already: the code has nothing to add, what is left is pairing a phone.
+		http.Redirect(rw, r, "/settings/pair", http.StatusSeeOther)
+		return
+	}
+	w.showSetup(rw, r, http.StatusOK)
+}
 
 func (w *server) showSetup(rw http.ResponseWriter, r *http.Request, status int) {
 	phones, err := w.store.Devices(r.Context())

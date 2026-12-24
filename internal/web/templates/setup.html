@@ -13,6 +13,6 @@
     <label class="setup-file">{{ icon "restore" }}<span>Restore a backup too? <strong data-file-name>choose a file</strong></span><input type="file" name="file" accept=".json,application/json"></label>
   </form>
   {{ if .Data.Wrong }}<p class="k-red">That code is not right, or it was already used.</p>{{ end }}
-  {{ if .Data.Phone }}<p class="link-help"><a href="/login">← Log in with your phone instead</a></p>{{ end }}
+  <p class="link-help">{{ if .Data.Phone }}<a href="/login">← Back to the QR code</a>{{ else }}No phone is paired with this server yet. Once one is, you log in here with a QR code instead.{{ end }}</p>
 </section>
 {{ end }}
