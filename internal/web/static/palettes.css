@@ -1,0 +1,350 @@
+/*
+ * colour palettes, selected with `params.palette` in config.toml
+ * .palette-option gets the same colours, for its preview in the palette panel
+ * every palette defines the same variable names, so position colours
+ * (`color: "yellow"` etc.) and skills colours keep working across palettes.
+ * --primary is the brand accent (prompt path, active tab, headings, statusline)
+ * --secondary is the second accent used in the background glow and the palette swatch
+ * --border-active is the focused tile border, --primary when left out
+ */
+
+/* noctalia — the desktop this site is modelled on: noctalia palette, hyprland active border */
+:root,
+:root[data-palette="noctalia"],
+.palette-option[data-palette="noctalia"] {
+  --rosewater: #f4dbd6;
+  --flamingo: #f0c6c6;
+  --pink: #f5bde6;
+  --mauve: #c6a0f6;
+  --red: #ed8796;
+  --maroon: #ee99a0;
+  --peach: #f5a97f;
+  --yellow: #eed49f;
+  --green: #a6da95;
+  --teal: #8bd5ca;
+  --sky: #91d7e3;
+  --sapphire: #70b4ff;
+  --blue: #5e8ee6;
+  --lavender: #b7bdf8;
+  --text: #ffffff;
+  --subtext1: #c8d0e0;
+  --subtext0: #aeb8cc;
+  --overlay2: #98a4bb;
+  --overlay1: #8491ab;
+  --overlay0: #6d7a96;
+  --surface2: #56627e;
+  --surface1: #3d4760;
+  --surface0: #2c3444;
+  --base: #141925;
+  --mantle: #0f131d;
+  --crust: #0a0d14;
+  --primary: var(--blue);
+  --secondary: var(--sapphire);
+}
+
+:root[data-palette="noctalia"] {
+  --border-active: #7aa2f7;
+}
+
+/* catppuccin mocha — https://catppuccin.com/palette */
+:root[data-palette="mocha"],
+.palette-option[data-palette="mocha"] {
+  --rosewater: #f5e0dc;
+  --flamingo: #f2cdcd;
+  --pink: #f5c2e7;
+  --mauve: #cba6f7;
+  --red: #f38ba8;
+  --maroon: #eba0ac;
+  --peach: #fab387;
+  --yellow: #f9e2af;
+  --green: #a6e3a1;
+  --teal: #94e2d5;
+  --sky: #89dceb;
+  --sapphire: #74c7ec;
+  --blue: #89b4fa;
+  --lavender: #b4befe;
+  --text: #cdd6f4;
+  --subtext1: #bac2de;
+  --subtext0: #a6adc8;
+  --overlay2: #9399b2;
+  --overlay1: #7f849c;
+  --overlay0: #6c7086;
+  --surface2: #585b70;
+  --surface1: #45475a;
+  --surface0: #313244;
+  --base: #1e1e2e;
+  --mantle: #181825;
+  --crust: #11111b;
+  --primary: var(--mauve);
+  --secondary: var(--blue);
+}
+
+/* catppuccin macchiato — bluer surfaces, blue as the brand accent */
+:root[data-palette="macchiato"],
+.palette-option[data-palette="macchiato"] {
+  --rosewater: #f4dbd6;
+  --flamingo: #f0c6c6;
+  --pink: #f5bde6;
+  --mauve: #c6a0f6;
+  --red: #ed8796;
+  --maroon: #ee99a0;
+  --peach: #f5a97f;
+  --yellow: #eed49f;
+  --green: #a6da95;
+  --teal: #8bd5ca;
+  --sky: #91d7e3;
+  --sapphire: #7dc4e4;
+  --blue: #8aadf4;
+  --lavender: #b7bdf8;
+  --text: #cad3f5;
+  --subtext1: #b8c0e0;
+  --subtext0: #a5adcb;
+  --overlay2: #939ab7;
+  --overlay1: #8087a2;
+  --overlay0: #6e738d;
+  --surface2: #5b6078;
+  --surface1: #494d64;
+  --surface0: #363a4f;
+  --base: #24273a;
+  --mantle: #1e2030;
+  --crust: #181926;
+  --primary: var(--blue);
+  --secondary: var(--sapphire);
+}
+
+/* midnight — mocha accents on deep navy surfaces, sapphire as the brand accent */
+:root[data-palette="midnight"],
+.palette-option[data-palette="midnight"] {
+  --rosewater: #f5e0dc;
+  --flamingo: #f2cdcd;
+  --pink: #f5c2e7;
+  --mauve: #b4a6f7;
+  --red: #f38ba8;
+  --maroon: #eba0ac;
+  --peach: #fab387;
+  --yellow: #f9e2af;
+  --green: #a6e3a1;
+  --teal: #94e2d5;
+  --sky: #89dceb;
+  --sapphire: #74c7ec;
+  --blue: #89b4fa;
+  --lavender: #b4befe;
+  --text: #d6e0f5;
+  --subtext1: #bcc8de;
+  --subtext0: #a8b6cf;
+  --overlay2: #8a9bb8;
+  --overlay1: #6f819f;
+  --overlay0: #566887;
+  --surface2: #3c4d70;
+  --surface1: #283754;
+  --surface0: #1b2741;
+  --base: #111a2e;
+  --mantle: #0c1222;
+  --crust: #070b16;
+  --primary: var(--sapphire);
+  --secondary: var(--blue);
+}
+
+/* tokyo night — https://github.com/folke/tokyonight.nvim */
+:root[data-palette="tokyonight"],
+.palette-option[data-palette="tokyonight"] {
+  --rosewater: #dbe4ff;
+  --flamingo: #f2b8c6;
+  --pink: #f4a6d7;
+  --mauve: #bb9af7;
+  --red: #f7768e;
+  --maroon: #ff8b92;
+  --peach: #ff9e64;
+  --yellow: #e0af68;
+  --green: #9ece6a;
+  --teal: #73daca;
+  --sky: #89ddff;
+  --sapphire: #7dcfff;
+  --blue: #7aa2f7;
+  --lavender: #a9b8ff;
+  --text: #c0caf5;
+  --subtext1: #b4bce0;
+  --subtext0: #a9b1d6;
+  --overlay2: #8089b3;
+  --overlay1: #737aa2;
+  --overlay0: #565f89;
+  --surface2: #545c7e;
+  --surface1: #3b4261;
+  --surface0: #292e42;
+  --base: #1a1b26;
+  --mantle: #16161e;
+  --crust: #101014;
+  --primary: var(--blue);
+  --secondary: var(--sapphire);
+}
+
+/* nord — https://www.nordtheme.com/docs/colors-and-palettes */
+:root[data-palette="nord"],
+.palette-option[data-palette="nord"] {
+  --rosewater: #e5e9f0;
+  --flamingo: #e0c2c6;
+  --pink: #c895bf;
+  --mauve: #b48ead;
+  --red: #bf616a;
+  --maroon: #d08080;
+  --peach: #d08770;
+  --yellow: #ebcb8b;
+  --green: #a3be8c;
+  --teal: #8fbcbb;
+  --sky: #93ccdc;
+  --sapphire: #88c0d0;
+  --blue: #81a1c1;
+  --lavender: #9aa7d6;
+  --text: #eceff4;
+  --subtext1: #d8dee9;
+  --subtext0: #b8c0cf;
+  --overlay2: #8f9bb3;
+  --overlay1: #7b88a1;
+  --overlay0: #616e88;
+  --surface2: #4c566a;
+  --surface1: #434c5e;
+  --surface0: #3b4252;
+  --base: #2e3440;
+  --mantle: #272c36;
+  --crust: #1f232b;
+  --primary: var(--sapphire);
+  --secondary: var(--blue);
+}
+
+/* ---- light palettes ---- */
+
+/* catppuccin latte — https://catppuccin.com/palette */
+:root[data-palette="latte"],
+.palette-option[data-palette="latte"] {
+  color-scheme: light;
+  --rosewater: #dc8a78;
+  --flamingo: #dd7878;
+  --pink: #ea76cb;
+  --mauve: #8839ef;
+  --red: #d20f39;
+  --maroon: #e64553;
+  --peach: #fe640b;
+  --yellow: #df8e1d;
+  --green: #40a02b;
+  --teal: #179299;
+  --sky: #04a5e5;
+  --sapphire: #209fb5;
+  --blue: #1e66f5;
+  --lavender: #7287fd;
+  --text: #4c4f69;
+  --subtext1: #5c5f77;
+  --subtext0: #6c6f85;
+  --overlay2: #7c7f93;
+  --overlay1: #8c8fa1;
+  --overlay0: #9ca0b0;
+  --surface2: #acb0be;
+  --surface1: #bcc0cc;
+  --surface0: #ccd0da;
+  --base: #eff1f5;
+  --mantle: #e6e9ef;
+  --crust: #dce0e8;
+  --primary: var(--mauve);
+  --secondary: var(--blue);
+}
+
+/* rosé pine dawn — https://rosepinetheme.com/palette */
+:root[data-palette="dawn"],
+.palette-option[data-palette="dawn"] {
+  color-scheme: light;
+  --rosewater: #d9a09c;
+  --flamingo: #d7827e;
+  --pink: #c9739b;
+  --mauve: #907aa9;
+  --red: #b4637a;
+  --maroon: #c4707a;
+  --peach: #e0873a;
+  --yellow: #ea9d34;
+  --green: #5b8c5a;
+  --teal: #56949f;
+  --sky: #5ea3b5;
+  --sapphire: #3f8fa8;
+  --blue: #286983;
+  --lavender: #8f84c0;
+  --text: #575279;
+  --subtext1: #625e7c;
+  --subtext0: #6e6a86;
+  --overlay2: #797593;
+  --overlay1: #8a859b;
+  --overlay0: #9893a5;
+  --surface2: #cecacd;
+  --surface1: #dfdad9;
+  --surface0: #e4dcd5;
+  --base: #faf4ed;
+  --mantle: #f2e9e1;
+  --crust: #e8dfd8;
+  --primary: var(--mauve);
+  --secondary: var(--blue);
+}
+
+/* gruvbox light — https://github.com/morhetz/gruvbox */
+:root[data-palette="gruvbox"],
+.palette-option[data-palette="gruvbox"] {
+  color-scheme: light;
+  --rosewater: #c9877a;
+  --flamingo: #c4686b;
+  --pink: #b16286;
+  --mauve: #8f3f71;
+  --red: #9d0006;
+  --maroon: #b04a3c;
+  --peach: #af3a03;
+  --yellow: #b57614;
+  --green: #79740e;
+  --teal: #427b58;
+  --sky: #3a8a8a;
+  --sapphire: #35787f;
+  --blue: #076678;
+  --lavender: #7a6ba8;
+  --text: #3c3836;
+  --subtext1: #504945;
+  --subtext0: #665c54;
+  --overlay2: #756858;
+  --overlay1: #7c6f64;
+  --overlay0: #928374;
+  --surface2: #a89984;
+  --surface1: #bdae93;
+  --surface0: #d5c4a1;
+  --base: #fbf1c7;
+  --mantle: #f2e5bc;
+  --crust: #ebdbb2;
+  --primary: var(--peach);
+  --secondary: var(--yellow);
+}
+
+/* noctalia light — the light half of the same palette */
+:root[data-palette="noctalia-light"],
+.palette-option[data-palette="noctalia-light"] {
+  color-scheme: light;
+  --rosewater: #c4705c;
+  --flamingo: #c25a5a;
+  --pink: #c04a9f;
+  --mauve: #8839ef;
+  --red: #d20f39;
+  --maroon: #d63a4a;
+  --peach: #c2500a;
+  --yellow: #a8640a;
+  --green: #2f7d1f;
+  --teal: #147a80;
+  --sky: #0480b3;
+  --sapphire: #1e66f5;
+  --blue: #3565c9;
+  --lavender: #5a6fe0;
+  --text: #0a0d14;
+  --subtext1: #2c3444;
+  --subtext0: #434d63;
+  --overlay2: #525d75;
+  --overlay1: #5f6a82;
+  --overlay0: #78839a;
+  --surface2: #8a93a8;
+  --surface1: #b4bccd;
+  --surface0: #dde2ee;
+  --base: #ffffff;
+  --mantle: #f4f6fb;
+  --crust: #e9edf6;
+  --primary: var(--blue);
+  --secondary: var(--sapphire);
+}

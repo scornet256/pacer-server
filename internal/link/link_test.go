@@ -1,0 +1,107 @@
+package link
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func phone(id int64) func(Kind) (int64, error) { return func(Kind) (int64, error) { return id, nil } }
+
+func wrong(code string) string {
+	if code == "000000" {
+		return "111111"
+	}
+	return "000000"
+}
+
+func TestPairing(t *testing.T) {
+	l := New()
+	started := l.Start(Pair, "Firefox")
+	if polled, ok := l.Poll(started.Browser); !ok || polled.State != Waiting || polled.Code != "" {
+		t.Fatal("the browser should be waiting, without a code")
+	}
+	ticket, _, err := l.Scan(started.Token, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrGone) {
+		t.Error("a QR code works only once")
+	}
+	polled, _ := l.Poll(started.Browser)
+	if polled.State != Scanned || len(polled.Code) != 6 {
+		t.Fatalf("the browser should show a code, got %q", polled.Code)
+	}
+	if err := l.Confirm(ticket, wrong(polled.Code), 0, phone(7)); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("wrong code: got %v", err)
+	}
+	if err := l.Confirm(ticket, polled.Code, 0, phone(7)); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := l.Poll(started.Browser); done.State != Done || done.Device != 7 {
+		t.Error("the browser should hear about it")
+	}
+	if _, ok := l.Poll(started.Browser); ok {
+		t.Error("the result is handed out once")
+	}
+	if err := l.Confirm(ticket, polled.Code, 0, phone(7)); !errors.Is(err, ErrGone) {
+		t.Error("a code works only once")
+	}
+}
+
+func TestLoginNeedsTheSamePairedPhone(t *testing.T) {
+	l := New()
+	started := l.Start(Login, "Firefox")
+	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrNotPaired) {
+		t.Errorf("unpaired phone: got %v", err)
+	}
+	ticket, _, err := l.Scan(started.Token, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	polled, _ := l.Poll(started.Browser)
+	if err := l.Confirm(ticket, polled.Code, 8, phone(8)); !errors.Is(err, ErrGone) {
+		t.Errorf("another phone: got %v", err)
+	}
+	if err := l.Confirm(ticket, polled.Code, 7, phone(7)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestFiveTries(t *testing.T) {
+	l := New()
+	started := l.Start(Pair, "Firefox")
+	ticket, _, _ := l.Scan(started.Token, 0)
+	polled, _ := l.Poll(started.Browser)
+	for range maxTries {
+		_ = l.Confirm(ticket, wrong(polled.Code), 0, phone(7))
+	}
+	if err := l.Confirm(ticket, polled.Code, 0, phone(7)); !errors.Is(err, ErrGone) {
+		t.Error("guessing should end the link")
+	}
+}
+
+func TestExpires(t *testing.T) {
+	l := New()
+	now := time.Now()
+	l.now = func() time.Time { return now }
+	started := l.Start(Pair, "Firefox")
+	now = now.Add(TTL)
+	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrGone) {
+		t.Errorf("got %v", err)
+	}
+	if _, ok := l.Poll(started.Browser); ok {
+		t.Error("the browser should see it expired")
+	}
+}
+
+func TestEmptyKeysFindNothing(t *testing.T) {
+	l := New()
+	l.Start(Pair, "Firefox")
+	if err := l.Confirm("", "", 0, phone(1)); !errors.Is(err, ErrGone) {
+		t.Errorf("got %v", err)
+	}
+	if _, ok := l.Poll(""); ok {
+		t.Error("an empty cookie found a link")
+	}
+}

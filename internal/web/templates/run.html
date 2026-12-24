@@ -1,0 +1,64 @@
+{{ define "head" }}<link rel="stylesheet" href="/static/maplibre/maplibre-gl.css?v={{ .Assets }}">{{ end }}
+{{ define "layout" }}tiles-run{{ end }}
+{{ define "main" }}
+{{ $r := .Data.Run }}
+<section class="block t-head">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span></div>
+  <h1 class="show-title">{{ .Title }}</h1>
+  <p class="show-role">{{ date "15:04" $r.StartTime }} – {{ date "15:04" $r.EndTime }} · {{ if $r.Schedule }}{{ $r.Schedule }}{{ else }}free run{{ end }}</p>
+  <dl class="stats">
+    <div class="is-main"><dt>distance</dt><dd>{{ km $r.Summary.DistanceM }} <small>km</small></dd></div>
+    <div class="is-main"><dt>time</dt><dd>{{ clock $r.Summary.DurationS }}</dd></div>
+    <div><dt>average pace</dt><dd>{{ pace .Data.PaceS }} <small>/km</small></dd></div>
+    <div><dt>running time</dt><dd>{{ clock $r.Summary.MovingS }}</dd></div>
+    <div><dt>breaks</dt><dd>{{ $r.Summary.Breaks }}{{ if $r.Summary.Breaks }} <small>{{ clock $r.Summary.BreakS }}</small>{{ end }}</dd></div>
+    <div><dt>walked</dt><dd>{{ km $r.Summary.WalkDistanceM }} <small>km</small></dd></div>
+    <div><dt>steps</dt><dd>{{ if .Data.Steps }}{{ thousands .Data.Steps }}{{ else }}–{{ end }}</dd></div>
+    <div><dt>step length</dt><dd>{{ if .Data.Stride }}{{ printf "%.2f" .Data.Stride }} <small>m</small>{{ else }}–{{ end }}</dd></div>
+  </dl>
+</section>
+
+<section class="block t-map">
+  {{ if .Data.HasMap }}
+  <div id="map" role="img" aria-label="The route on a map"></div>
+  <div class="map-legend"><span><i class="is-run"></i>running</span><span><i class="is-walk"></i>walking</span></div>
+  {{ else }}<p>No route was recorded.</p>{{ end }}
+</section>
+
+<section class="block t-charts">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer plot <span class="flag">--all</span></span></div>
+  <div class="chart" data-series="pace" data-title="Pace" data-unit="/km" data-summary="{{ pace .Data.PaceS }} /km"></div>
+  {{ if .Data.Chart.Cadence }}<div class="chart" data-series="cadence" data-title="Cadence" data-unit="spm" data-summary="{{ printf "%.0f" .Data.Cadence }} spm"></div>{{ end }}
+  {{ if .Data.Chart.Altitude }}<div class="chart" data-series="altitude" data-title="Elevation" data-unit="m"></div>{{ end }}
+  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect a few metres of drift.{{ end }}</p>
+</section>
+
+<div class="t-tables">
+  <section class="block">
+    <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer splits</span></div>
+    <table class="data splits">
+      <thead><tr><th>km</th><th><span class="sr">relative speed</span></th><th>pace</th></tr></thead>
+      <tbody>
+        {{ range .Data.Splits }}
+        <tr{{ if .Fastest }} class="is-best"{{ end }}><td>{{ if lt .DistanceM 999.0 }}{{ km .DistanceM }}{{ else }}{{ .Number }}{{ end }}</td><td><i style="width: {{ .Percent }}%"></i></td><td>{{ pace .PaceS }}{{ if .Fastest }} <span class="ref ref-live">fastest</span>{{ end }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </section>
+  <section class="block">
+    <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer intervals</span></div>
+    <table class="data intervals">
+      <thead><tr><th>part</th><th>time</th><th>km</th><th>pace</th></tr></thead>
+      <tbody>
+        {{ range .Data.Intervals }}<tr><td><i class="dot is-{{ .Kind }}"></i>{{ .Label }}</td><td>{{ clock .DurationS }}</td><td>{{ km .DistanceM }}</td><td>{{ if eq .Kind "stand" }}–{{ else }}{{ pace .PaceS }}{{ end }}</td></tr>{{ end }}
+      </tbody>
+    </table>
+  </section>
+  <section class="block actions">
+    <a class="button" href="/runs/{{ $r.ID }}/download">download JSON</a>
+    <form method="post" action="/runs/{{ $r.ID }}/delete" data-confirm="Delete this run from the server? The copy on your phone stays."><button class="button is-danger">delete</button></form>
+  </section>
+</div>
+<script type="application/json" id="run-data">{{ .Data.Chart }}</script>
+<script type="module" src="/static/run.js?v={{ .Assets }}"></script>
+{{ end }}

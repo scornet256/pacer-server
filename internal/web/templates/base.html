@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-palette="noctalia">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0d14">
+  <meta name="robots" content="noindex">
+  <title>{{ .Title }} · Pacer</title>
+  <script src="/static/palette.js?v={{ .Assets }}"></script>
+  <link rel="preload" href="/static/fonts/maven-pro-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/palettes.css?v={{ .Assets }}">
+  <link rel="stylesheet" href="/static/site.css?v={{ .Assets }}">
+  <link rel="stylesheet" href="/static/pacer.css?v={{ .Assets }}">
+  <link rel="icon" type="image/svg+xml" href="/static/images/pacer.svg">
+  {{ block "head" . }}{{ end }}
+</head>
+<body>
+  <div class="desk">
+    <header class="titlebar">
+      <nav class="tabs" aria-label="Main">
+        {{ if .User }}
+        <a class="tab{{ if eq .Tab "home" }} active{{ end }}" href="/"{{ if eq .Tab "home" }} aria-current="page"{{ end }}>{{ icon "home" }}<span>home</span></a>
+        <a class="tab{{ if eq .Tab "runs" }} active{{ end }}" href="/runs"{{ if eq .Tab "runs" }} aria-current="page"{{ end }}>{{ icon "runs" }}<span>runs</span></a>
+        <a class="tab{{ if eq .Tab "devices" }} active{{ end }}" href="/devices"{{ if eq .Tab "devices" }} aria-current="page"{{ end }}>{{ icon "phone" }}<span>devices</span></a>
+        {{ else }}<span class="tab brand">{{ icon "runs" }}pacer</span>{{ end }}
+      </nav>
+      {{ if .TotalM }}<div class="odometer">{{ icon "runs" }}<strong>{{ km0 .TotalM }} km</strong><span>that's {{ marathons .TotalM }}</span></div>{{ end }}
+      <div class="bar-end">
+        <div class="palette">
+          <button class="palette-toggle" type="button" aria-expanded="false" aria-controls="palette-panel" aria-label="Colour palette">
+            <span class="swatches" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="palette-name">noctalia</span>
+          </button>
+          <div class="palette-panel" id="palette-panel" hidden>
+            <div class="palette-group" role="group" aria-label="dark">
+              <div class="palette-label" aria-hidden="true">dark</div>
+              {{ range .Dark }}<button class="palette-option" type="button" data-palette="{{ . }}" aria-pressed="false"><span class="palette-preview" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ . }}</button>{{ end }}
+            </div>
+            <div class="palette-group" role="group" aria-label="light">
+              <div class="palette-label" aria-hidden="true">light</div>
+              {{ range .Light }}<button class="palette-option" type="button" data-palette="{{ . }}" aria-pressed="false"><span class="palette-preview" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ . }}</button>{{ end }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="tiles {{ block "layout" . }}{{ end }}">
+      {{ block "main" . }}{{ end }}
+    </main>
+    <footer class="statusline">
+      <span class="seg seg-branch">{{ icon "branch" }}pacer-server {{ .Version }}</span>
+      <span class="seg">{{ .Host }}</span>
+      <span class="seg seg-year">© {{ .Year }} Simon Cornet</span>
+    </footer>
+  </div>
+  <script src="/static/app.js?v={{ .Assets }}"></script>
+</body>
+</html>
+{{ define "ps1" }}<span class="p-user">runner</span><span class="p-at">@</span><span class="p-host">pacer</span><span class="p-sep">:</span><span class="p-path">{{ .Path }}</span><span class="p-dollar">$</span>{{ end }}
+{{ define "shape" }}<svg class="shape" viewBox="0 0 100 100" aria-hidden="true"><path d="{{ . }}"/></svg>{{ end }}

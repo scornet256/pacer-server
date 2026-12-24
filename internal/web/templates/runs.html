@@ -1,0 +1,24 @@
+{{ define "main" }}
+<section class="block">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls <span class="flag">-l --group-by=month</span></span></div>
+  <h1 class="show-title">Runs</h1>
+  {{ range .Data.Months }}
+  <h2 class="month"><span>{{ .Name }}</span><small>{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ km .DistanceM }} km · {{ pace .PaceS }} /km</small></h2>
+  <div class="run-list">
+    {{ range .Rows }}
+    <a class="run-row" href="/runs/{{ .ID }}">
+      {{ template "shape" .Outline }}
+      <span class="run-date">{{ date "Mon 2 Jan" .Start }}<small>{{ date "15:04" .Start }}</small></span>
+      <span class="run-km">{{ km .DistanceM }} km</span>
+      <span class="run-time">{{ clock .DurationS }}</span>
+      <span class="run-pace">{{ pace .PaceS }} /km</span>
+      <span class="run-plan">{{ if .Schedule }}{{ .Schedule }}{{ else }}free run{{ end }}</span>
+      <span class="run-breaks">{{ if .Breaks }}{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}{{ end }}</span>
+    </a>
+    {{ end }}
+  </div>
+  {{ else }}
+  <div class="output prose"><p>total 0. <a href="/devices/pair">Pair a phone</a> to send your runs here.</p></div>
+  {{ end }}
+</section>
+{{ end }}

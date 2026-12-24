@@ -1,0 +1,192 @@
+// Package link connects a phone and a browser: the browser shows a QR code, the phone scans it, only then the browser
+// shows a 6-digit code, and typing that in the app completes it. Pairing a phone and logging in both work this way.
+package link
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"math/big"
+	"sync"
+	"time"
+)
+
+// Kind is what a link is for.
+type Kind string
+
+// The kinds of link.
+const (
+	Pair  Kind = "pair"  // the browser is logged in and adds a phone
+	Login Kind = "login" // a paired phone logs a browser in
+)
+
+// State is how far a link is.
+type State string
+
+// The states of a link.
+const (
+	Waiting State = "waiting" // for the scan
+	Scanned State = "scanned" // the browser shows the code
+	Done    State = "done"
+)
+
+const (
+	// TTL is how long a QR code works.
+	TTL      = 3 * time.Minute
+	maxTries = 5
+	maxOpen  = 1000
+)
+
+// Errors the phone gets back.
+var (
+	ErrGone      = errors.New("this code has expired or was already scanned")
+	ErrWrongCode = errors.New("that code is not right")
+	ErrNotPaired = errors.New("this phone is not paired yet")
+)
+
+// Link is one QR code on a screen.
+type Link struct {
+	Kind    Kind
+	Token   string // in the QR code
+	Browser string // in a cookie: only the browser that asked gets the code and the result
+	Agent   string // the browser, for the phone to show
+	State   State
+	Code    string // for the user to type, once scanned
+	Device  int64  // the phone that completed it
+	Expires time.Time
+
+	ticket string // for the phone that scanned
+	phone  int64  // that phone, when paired
+	tries  int
+}
+
+// Links are the open links. They live in memory: after a restart the page just asks for a new one.
+type Links struct {
+	mu   sync.Mutex
+	open []*Link
+	now  func() time.Time
+}
+
+// New makes an empty set.
+func New() *Links { return &Links{now: time.Now} }
+
+// Start opens a link for a browser.
+func (l *Links) Start(kind Kind, agent string) Link {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep()
+	if len(l.open) >= maxOpen {
+		l.open = l.open[1:]
+	}
+	link := &Link{
+		Kind: kind, Token: rand.Text(), Browser: rand.Text(), Agent: agent, State: Waiting, Expires: l.now().Add(TTL),
+	}
+	l.open = append(l.open, link)
+	return *link
+}
+
+// Scan is the phone reading the QR code; device is 0 when it is not paired. It works once per link.
+func (l *Links) Scan(token string, device int64) (ticket string, link Link, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep()
+	found := l.find(func(x *Link) string { return x.Token }, token)
+	if found == nil || found.State != Waiting {
+		return "", Link{}, ErrGone
+	}
+	if found.Kind == Login && device == 0 {
+		return "", Link{}, ErrNotPaired
+	}
+	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", Link{}, err
+	}
+	found.State = Scanned
+	found.Code = fmt.Sprintf("%06d", number)
+	found.ticket = rand.Text()
+	found.phone = device
+	return found.ticket, *found, nil
+}
+
+// Confirm checks the typed code. complete runs when it is right and returns the phone; the link is done after that.
+func (l *Links) Confirm(ticket, code string, device int64, complete func(Kind) (int64, error)) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep()
+	found := l.find(func(x *Link) string { return x.ticket }, ticket)
+	if found == nil || found.State != Scanned || found.Kind == Login && found.phone != device {
+		return ErrGone
+	}
+	if subtle.ConstantTimeCompare([]byte(found.Code), []byte(code)) != 1 {
+		found.tries++
+		if found.tries >= maxTries {
+			l.remove(found)
+			return ErrGone
+		}
+		return ErrWrongCode
+	}
+	id, err := complete(found.Kind)
+	if err != nil {
+		return err
+	}
+	found.Device = id
+	found.State = Done
+	return nil
+}
+
+// Poll is the browser looking how far its link is. A link that is done is handed out once.
+func (l *Links) Poll(browser string) (Link, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep()
+	found := l.find(func(x *Link) string { return x.Browser }, browser)
+	if found == nil {
+		return Link{}, false
+	}
+	if found.State == Done {
+		l.remove(found)
+	}
+	return *found, true
+}
+
+// TokenFor gives the token in the QR code of a browser's link, for tests.
+func (l *Links) TokenFor(browser string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if found := l.find(func(x *Link) string { return x.Browser }, browser); found != nil {
+		return found.Token
+	}
+	return ""
+}
+
+func (l *Links) find(key func(*Link) string, value string) *Link {
+	if value == "" {
+		return nil
+	}
+	for _, x := range l.open {
+		if subtle.ConstantTimeCompare([]byte(key(x)), []byte(value)) == 1 {
+			return x
+		}
+	}
+	return nil
+}
+
+func (l *Links) remove(link *Link) {
+	for i, x := range l.open {
+		if x == link {
+			l.open = append(l.open[:i:i], l.open[i+1:]...)
+			return
+		}
+	}
+}
+
+func (l *Links) sweep() {
+	kept := l.open[:0:0]
+	for _, x := range l.open {
+		if x.Expires.After(l.now()) {
+			kept = append(kept, x)
+		}
+	}
+	l.open = kept
+}

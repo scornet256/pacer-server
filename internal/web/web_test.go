@@ -1,0 +1,302 @@
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"git.simoncor.net/simon/pacer-server/internal/link"
+	"git.simoncor.net/simon/pacer-server/internal/store"
+)
+
+type site struct {
+	*testing.T
+	url   string
+	store *store.Store
+	links *link.Links
+}
+
+func start(t *testing.T) *site {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "pacer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	handler, links, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Version: "test"}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return &site{t, server.URL, s, links}
+}
+
+func (s *site) browser() *http.Client {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		s.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
+func (s *site) do(c *http.Client, method, path, key string, body []byte, headers ...string) (int, string, string) {
+	s.Helper()
+	req, err := http.NewRequestWithContext(s.Context(), method, s.url+path, bytes.NewReader(body))
+	if err != nil {
+		s.Fatal(err)
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		s.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	text, err := io.ReadAll(res.Body)
+	if err != nil {
+		s.Fatal(err)
+	}
+	return res.StatusCode, string(text), res.Request.URL.Path
+}
+
+func (s *site) setup(c *http.Client) {
+	s.Helper()
+	code, err := s.store.NewSetupCode(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	form := url.Values{"code": {strings.ToLower(code)}}.Encode()
+	post := []string{"Content-Type", "application/x-www-form-urlencoded"}
+	if status, _, at := s.do(c, "POST", "/setup", "", []byte(form), post...); status != 200 || at != "/devices/pair" {
+		s.Fatalf("setup: %d at %s", status, at)
+	}
+	if status, _, _ := s.do(s.browser(), "POST", "/setup", "", []byte(form), post...); status != 403 {
+		s.Errorf("a setup code used twice: %d", status)
+	}
+}
+
+func (s *site) json(c *http.Client, path, key string, body any) (int, map[string]any) {
+	s.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		s.Fatal(err)
+	}
+	status, text, _ := s.do(c, "POST", path, key, raw)
+	var got map[string]any
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		s.Fatalf("%s: %s", path, text)
+	}
+	return status, got
+}
+
+// connect opens a page with a QR code, and lets a phone scan it and type the digits.
+func (s *site) connect(c *http.Client, page, key string) map[string]any {
+	s.Helper()
+	if status, text, _ := s.do(c, "GET", page, "", nil); status != 200 || !strings.Contains(text, `class="qr"`) {
+		s.Fatalf("%s shows no QR code (%d)", page, status)
+	}
+	at, _ := url.Parse(s.url)
+	var token string
+	for _, cookie := range c.Jar.Cookies(at) {
+		if cookie.Name == linkCookie {
+			token = s.links.TokenFor(cookie.Value)
+		}
+	}
+	phone := &http.Client{}
+	status, scan := s.json(phone, "/api/v1/link/scan", key, map[string]string{"token": token})
+	if status != 200 {
+		s.Fatalf("scan: %d %v", status, scan)
+	}
+	_, text, _ := s.do(c, "GET", "/link/status", "", nil)
+	var state map[string]string
+	if err := json.Unmarshal([]byte(text), &state); err != nil || state["state"] != "scanned" {
+		s.Fatalf("status: %s", text)
+	}
+	status, done := s.json(phone, "/api/v1/link/confirm", key,
+		map[string]any{"ticket": scan["ticket"], "code": state["code"], "name": "Test <phone>"})
+	if status != 200 {
+		s.Fatalf("confirm: %d %v", status, done)
+	}
+	if _, text, _ = s.do(c, "GET", "/link/status", "", nil); !strings.Contains(text, `"done"`) {
+		s.Fatalf("status after confirming: %s", text)
+	}
+	return done
+}
+
+func example(t *testing.T) (id string, raw, packed []byte) {
+	t.Helper()
+	packed, err := os.ReadFile("../run/testdata/run-3.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zip, err := gzip.NewReader(bytes.NewReader(packed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err = io.ReadAll(zip); err != nil {
+		t.Fatal(err)
+	}
+	return regexp.MustCompile(`"id":"([0-9a-f-]{36})"`).FindStringSubmatch(string(raw))[1], raw, packed
+}
+
+func TestFromFirstPhoneToRestore(t *testing.T) {
+	s := start(t)
+	first := s.browser()
+	s.setup(first)
+	key, _ := s.connect(first, "/devices/pair", "")["key"].(string)
+	if key == "" {
+		t.Fatal("the phone got no key")
+	}
+
+	id, raw, packed := example(t)
+	phone := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	for range 2 { // sending it again changes nothing
+		if status, text, _ := s.do(phone, "PUT", "/api/v1/runs/"+id, key, packed, "Content-Encoding", "gzip"); status != 204 {
+			t.Fatalf("upload: %d %s", status, text)
+		}
+	}
+	if _, text, _ := s.do(phone, "GET", "/api/v1/runs", key, nil); strings.Count(text, id) != 1 {
+		t.Errorf("list: %s", text)
+	}
+	if _, text, _ := s.do(phone, "GET", "/api/v1/runs/"+id, key, nil); text != string(raw) {
+		t.Error("the run does not come back as it was sent")
+	}
+	if status, _, _ := s.do(phone, "PUT", "/api/v1/schedules", key, []byte(`[{"id":"a"}]`)); status != 204 {
+		t.Errorf("schedules: %d", status)
+	}
+	if _, text, _ := s.do(phone, "GET", "/api/v1/schedules", key, nil); text != `[{"id":"a"}]` {
+		t.Errorf("schedules: %s", text)
+	}
+
+	// a second browser logs in with the phone
+	second := s.browser()
+	if _, _, at := s.do(second, "GET", "/", "", nil); at != "/login" {
+		t.Errorf("not logged in, but at %s", at)
+	}
+	s.connect(second, "/login", key)
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/devices"} {
+		if status, _, at := s.do(second, "GET", path, "", nil); status != 200 || at != path {
+			t.Errorf("%s: %d at %s", path, status, at)
+		}
+	}
+	if _, text, _ := s.do(second, "GET", "/devices", "", nil); strings.Contains(text, "<phone>") {
+		t.Error("the name of a phone is not escaped")
+	}
+
+	// a run deleted on the website stays deleted
+	if status, _, at := s.do(second, "POST", "/runs/"+id+"/delete", "", nil); status != 200 || at != "/runs" {
+		t.Errorf("delete: %d at %s", status, at)
+	}
+	if status, _, _ := s.do(phone, "PUT", "/api/v1/runs/"+id, key, raw); status != 410 {
+		t.Errorf("upload after deleting: %d", status)
+	}
+
+	// unpairing ends the phone and the browser it logged in, not the first one
+	if status, _, _ := s.do(phone, "DELETE", "/api/v1/device", key, nil); status != 204 {
+		t.Errorf("unpair: %d", status)
+	}
+	if status, _, _ := s.do(phone, "GET", "/api/v1/status", key, nil); status != 401 {
+		t.Errorf("status after unpairing: %d", status)
+	}
+	if _, _, at := s.do(second, "GET", "/runs", "", nil); at == "/runs" {
+		t.Error("the browser of a removed phone is still logged in")
+	}
+	if _, _, at := s.do(first, "GET", "/runs", "", nil); at != "/runs" {
+		t.Error("the first browser was logged out too")
+	}
+}
+
+func TestStrangersGetNothing(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	c := s.browser()
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/devices", "/devices/pair"} {
+		if _, _, at := s.do(c, "GET", path, "", nil); at != "/setup" {
+			t.Errorf("%s ends at %s", path, at)
+		}
+	}
+	for path, method := range map[string]string{
+		"/api/v1/status": "GET", "/api/v1/runs": "GET", "/api/v1/runs/" + id: "PUT", "/api/v1/schedules": "GET", "/api/v1/device": "DELETE",
+	} {
+		if status, _, _ := s.do(c, method, path, "wrong", raw); status != 401 {
+			t.Errorf("%s: %d", path, status)
+		}
+	}
+	if status, _, _ := s.do(c, "POST", "/logout", "", nil, "Sec-Fetch-Site", "cross-site"); status != 403 {
+		t.Errorf("a post from another site: %d", status)
+	}
+}
+
+func TestBadUploads(t *testing.T) {
+	s := start(t)
+	_, key, err := s.store.AddDevice(t.Context(), "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, raw, packed := example(t)
+	other := "00000000-0000-0000-0000-000000000000"
+	for name, c := range map[string]struct {
+		id     string
+		body   []byte
+		coding string
+		want   int
+	}{
+		"another id":   {other, raw, "", 422},
+		"not a run":    {id, []byte("{}"), "", 422},
+		"half a file":  {id, packed[:len(packed)/2], "gzip", 400},
+		"not gzip":     {id, raw, "gzip", 400},
+		"gzip bomb":    {id, bomb(t), "gzip", 413},
+		"path tricks":  {"..%2F..%2Fetc", raw, "", 422},
+		"plain upload": {id, raw, "", 204},
+	} {
+		if status, text, _ := s.do(&http.Client{}, "PUT", "/api/v1/runs/"+c.id, key, c.body, "Content-Encoding", c.coding); status != c.want {
+			t.Errorf("%s: got %d, want %d: %s", name, status, c.want, text)
+		}
+	}
+}
+
+func bomb(t *testing.T) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	zip := gzip.NewWriter(&out)
+	block := make([]byte, 1<<20)
+	for range maxRun>>20 + 1 {
+		if _, err := zip.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zip.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func TestTexts(t *testing.T) {
+	for got, want := range map[string]string{
+		clock(2537): "42:17", clock(3737): "1:02:17", clock(59.6): "1:00", pace(0): "–",
+		marathons(4000): "9% of a marathon", marathons(42000): "a marathon", marathons(111000): "2.6 marathons",
+		ago(30 * time.Second): "just now", ago(time.Hour): "1 hour ago", ago(49 * time.Hour): "2 days ago",
+		browser("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"): "Firefox on Linux",
+		browser(""): "A browser",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

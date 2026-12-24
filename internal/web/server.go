@@ -1,0 +1,222 @@
+// Package web is the website and the API the app uses.
+package web
+
+import (
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"git.simoncor.net/simon/pacer-server/internal/link"
+	"git.simoncor.net/simon/pacer-server/internal/store"
+)
+
+//go:embed templates static
+var files embed.FS
+
+const (
+	sessionCookie = "pacer_session"
+	linkCookie    = "pacer_link"
+)
+
+// Config is what the server needs to know about its surroundings.
+type Config struct {
+	BaseURL string
+	Zone    *time.Location
+	Version string
+}
+
+type server struct {
+	Config
+	host   string
+	secure bool
+	assets string // changes with every change to the static files
+	store  *store.Store
+	links  *link.Links
+	pages  map[string]*template.Template
+}
+
+// New builds the handler for everything.
+func New(config Config, s *store.Store) (http.Handler, error) {
+	handler, _, err := build(config, s)
+	return handler, err
+}
+
+func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
+	base, err := url.Parse(config.BaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	if base.Host == "" || base.Scheme != "http" && base.Scheme != "https" {
+		return nil, nil, errors.New("PACER_URL must look like https://pacer.example.com")
+	}
+	config.BaseURL = strings.TrimSuffix(config.BaseURL, "/")
+	w := &server{Config: config, host: base.Hostname(), secure: base.Scheme == "https", store: s, links: link.New()}
+	static, err := fs.Sub(files, "static")
+	if err != nil {
+		return nil, nil, err
+	}
+	if w.assets, err = fingerprint(static); err != nil {
+		return nil, nil, err
+	}
+	if err := w.parse(); err != nil {
+		return nil, nil, err
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("ok\n")) })
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cached(http.FileServerFS(static))))
+	mux.HandleFunc("GET /robots.txt", func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = rw.Write([]byte("User-agent: *\nDisallow: /\n"))
+	})
+
+	mux.HandleFunc("GET /login", w.login)
+	mux.HandleFunc("GET /setup", w.setup)
+	mux.HandleFunc("POST /setup", w.useSetupCode)
+	mux.HandleFunc("GET /link", w.linkOpened)
+	mux.HandleFunc("GET /link/status", w.linkStatus)
+
+	mux.Handle("GET /{$}", w.user(w.home))
+	mux.Handle("GET /runs", w.user(w.runs))
+	mux.Handle("GET /runs/{id}", w.user(w.run))
+	mux.Handle("GET /runs/{id}/download", w.user(w.download))
+	mux.Handle("POST /runs/{id}/delete", w.user(w.deleteRun))
+	mux.Handle("GET /devices", w.user(w.devices))
+	mux.Handle("GET /devices/pair", w.user(w.pair))
+	mux.Handle("POST /devices/{id}/remove", w.user(w.removeDevice))
+	mux.Handle("POST /sessions/{id}/remove", w.user(w.removeSession))
+	mux.Handle("POST /logout", w.user(w.logout))
+	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) { w.fail(rw, r, store.ErrNotFound) })
+
+	mux.HandleFunc("POST /api/v1/link/scan", w.apiScan)
+	mux.HandleFunc("POST /api/v1/link/confirm", w.apiConfirm)
+	mux.Handle("GET /api/v1/status", w.phone(w.apiStatus))
+	mux.Handle("DELETE /api/v1/device", w.phone(w.apiUnpair))
+	mux.Handle("GET /api/v1/runs", w.phone(w.apiRuns))
+	mux.Handle("GET /api/v1/runs/{id}", w.phone(w.apiRun))
+	mux.Handle("PUT /api/v1/runs/{id}", w.phone(w.apiSaveRun))
+	mux.Handle("GET /api/v1/schedules", w.phone(w.apiSchedules))
+	mux.Handle("PUT /api/v1/schedules", w.phone(w.apiSaveSchedules))
+	mux.HandleFunc("/api/", func(rw http.ResponseWriter, _ *http.Request) {
+		problem(rw, http.StatusNotFound, "not_found", "there is nothing here")
+	})
+
+	return w.headers(http.NewCrossOriginProtection().Handler(mux)), w.links, nil
+}
+
+func fingerprint(static fs.FS) (string, error) {
+	sum := sha256.New()
+	err := fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(static, path)
+		_, _ = sum.Write(data)
+		return err
+	})
+	return hex.EncodeToString(sum.Sum(nil))[:12], err
+}
+
+func cached(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("v") {
+			rw.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			rw.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+func (w *server) headers(next http.Handler) http.Handler {
+	policy := strings.Join([]string{
+		"default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+		"font-src 'self'", "connect-src 'self' https://tiles.openfreemap.org", "worker-src 'self' blob:",
+		"form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'",
+	}, "; ")
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		h := rw.Header()
+		h.Set("Content-Security-Policy", policy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+		h.Set("Cache-Control", "no-store")
+		if w.secure {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+type sessionKey struct{}
+
+// user lets only browsers that are logged in through; the others go to the login page.
+func (w *server) user(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if id := w.session(r); id != 0 {
+			next(rw, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
+			return
+		}
+		http.Redirect(rw, r, "/login", http.StatusSeeOther)
+	})
+}
+
+func (w *server) session(r *http.Request) int64 {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return 0
+	}
+	id, err := w.store.SessionByToken(r.Context(), cookie.Value)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("looking up a login failed", "error", err)
+	}
+	return id
+}
+
+func (w *server) startSession(rw http.ResponseWriter, r *http.Request, device int64) error {
+	token, err := w.store.AddSession(r.Context(), browser(r.UserAgent()), device)
+	if err != nil {
+		return err
+	}
+	w.cookie(rw, sessionCookie, token, store.SessionTTL)
+	return nil
+}
+
+func (w *server) cookie(rw http.ResponseWriter, name, value string, age time.Duration) {
+	seconds := int(age.Seconds())
+	if value == "" {
+		seconds = -1
+	}
+	//nolint:gosec // Secure is off only when PACER_URL is plain http, for trying it out locally
+	http.SetCookie(rw, &http.Cookie{
+		Name: name, Value: value, Path: "/", MaxAge: seconds, HttpOnly: true, Secure: w.secure, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// browser makes "Firefox on Linux" of a user agent.
+func browser(agent string) string {
+	pick := func(fallback string, pairs ...string) string {
+		for i := 0; i < len(pairs); i += 2 {
+			if strings.Contains(agent, pairs[i]) {
+				return pairs[i+1]
+			}
+		}
+		return fallback
+	}
+	name := pick("A browser", "Firefox/", "Firefox", "Edg/", "Edge", "OPR/", "Opera", "Vivaldi", "Vivaldi",
+		"Chrome/", "Chrome", "Safari/", "Safari")
+	system := pick("", "Android", "Android", "iPhone", "iPhone", "iPad", "iPad", "Windows", "Windows", "Mac OS X", "macOS",
+		"Linux", "Linux")
+	if system == "" {
+		return name
+	}
+	return name + " on " + system
+}
