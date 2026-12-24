@@ -29,6 +29,7 @@ const usage = `usage: pacer-server [command]
   setup-code         print a new one-time code to log in with, for when no phone is paired or it is lost
   import <file>      add the runs of a Pacer export
   health             exit 0 when the server on this machine answers
+  version            print the version
 
 environment:
   PACER_LISTEN       address to listen on (:8080)
@@ -70,6 +71,9 @@ func command(args []string) error {
 		return withStore(func(s *store.Store) error { return importFile(ctx, s, args[1]) })
 	case "health":
 		return health(ctx)
+	case "version":
+		fmt.Println(version)
+		return nil
 	default:
 		fmt.Print(usage)
 		return nil

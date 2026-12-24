@@ -1,0 +1,51 @@
+---
+version: 2
+project_name: "pacer-server"
+
+# release information
+release:
+  name_template: "pacer-server - {{ .Version }}"
+  # upgrade notes, from the message of the tag
+  header: "{{ .TagBody }}"
+
+# before
+before:
+  hooks:
+    - "go mod tidy"
+
+# build
+builds:
+  - id: "pacer-server"
+    binary: "pacer-server"
+    main: "."
+    env:
+      - "CGO_ENABLED=0"
+    ldflags:
+      - "-s -w -X main.version={{ .Version }}"
+    goarch:
+      - "amd64"
+      - "arm64"
+    goos:
+      - "linux"
+
+# changelog
+changelog:
+  use: "git"
+  sort: "desc"
+  groups:
+    - title: "🚀 Features"
+      regexp: "^feat"
+    - title: "🐛 Bug Fixes"
+      regexp: "^fix"
+    - title: "🛠️ Maintenance"
+      regexp: "^(chore|refactor)"
+    - title: "🦾 Automation"
+      regexp: "^ci"
+    - title: "📖 Documentation"
+      regexp: "^docs"
+
+# gitea/forgejo
+gitea_urls:
+  api: "https://git.simoncor.net/api/v1"
+  download: "https://git.simoncor.net"
+  skip_tls_verify: false

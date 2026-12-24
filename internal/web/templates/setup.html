@@ -5,7 +5,7 @@
   <h1 class="show-title">Enter the setup code</h1>
   <div class="prose">
     <p>This code is for the first phone, or for when you lost it. It works once. A new server prints it in its log; you can ask for another one on the server:</p>
-    <pre><code>docker exec pacer /pacer-server setup-code</code></pre>
+    <pre><code>pacer-server setup-code</code></pre>
   </div>
   <form class="setup" method="post" action="/setup" enctype="multipart/form-data">
     <input name="code" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" aria-label="Setup code"{{ if .Data.Wrong }} aria-invalid="true"{{ end }}>

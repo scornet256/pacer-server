@@ -5,21 +5,22 @@ program with one SQLite file; no accounts, no passwords.
 
 ## Running it
 
+Download a [release](https://git.simoncor.net/golang/pacer-server/releases) for Linux, unpack it and start it. The
+program needs nothing else on the system.
+
 ```sh
-docker run -d --name pacer -p 8080:8080 -v pacer-data:/data \
-  -e PACER_URL=https://pacer.example.com cr.simoncor.net/pacer-server:<version>
-docker logs pacer
+PACER_URL=https://pacer.example.com ./pacer-server
 ```
 
 | variable        | what                                 | default                 |
 | --------------- | ------------------------------------ | ----------------------- |
 | `PACER_URL`     | address that browsers and phones use | `http://localhost:8080` |
 | `PACER_LISTEN`  | address to listen on                 | `:8080`                 |
-| `PACER_DATA`    | folder of the database               | `/data`                 |
+| `PACER_DATA`    | folder of the database               | `./data`                |
 | `PACER_WEATHER` | `off` stops looking up the weather   | on                      |
 | `TZ`            | time zone for dates                  | `Europe/Amsterdam`      |
 
-Put a proxy that does HTTPS in front of it. A mounted folder has to be writable for user 1000.
+Put a proxy that does HTTPS in front of it.
 
 ## Pairing and logging in
 
@@ -27,7 +28,8 @@ Put a proxy that does HTTPS in front of it. A mounted folder has to be writable 
 2. The site shows a QR code. Scan it in Pacer, then type the 6 digits that appear on the site into the app.
 3. From then on, log in anywhere by scanning the QR code on the login page with that phone.
 
-Lost the phone? `docker exec pacer /pacer-server setup-code` gives a new code. Phones and browsers are listed in
+Lost the phone? `pacer-server setup-code` gives a new code; run it as the user of the
+server, with the same `PACER_DATA`. Phones and browsers are listed in
 *settings*, where each can be removed.
 
 ## Files
