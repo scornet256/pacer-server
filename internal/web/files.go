@@ -97,7 +97,7 @@ func (w *server) useSetupCode(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxImport)
 	form, err := r.MultipartReader()
 	if err != nil {
-		w.show(rw, r, http.StatusBadRequest, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{"Wrong": true}})
+		w.showSetup(rw, r, http.StatusBadRequest)
 		return
 	}
 	var code []byte
@@ -108,7 +108,7 @@ func (w *server) useSetupCode(rw http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrNotFound) {
 		// A browser only shows the answer once it could send everything.
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxRun))
-		w.show(rw, r, http.StatusForbidden, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{"Wrong": true}})
+		w.showSetup(rw, r, http.StatusForbidden)
 		return
 	}
 	if err == nil {

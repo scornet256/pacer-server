@@ -379,6 +379,23 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	}
 }
 
+func TestBackFromTheSetupPage(t *testing.T) {
+	s := start(t)
+	back := func() bool {
+		_, text, _ := s.do(s.browser(), "GET", "/setup", "", nil)
+		return strings.Contains(text, `href="/login"`)
+	}
+	if back() {
+		t.Error("without a phone there is nothing to go back to")
+	}
+	if _, _, err := s.store.AddDevice(t.Context(), "Phone"); err != nil {
+		t.Fatal(err)
+	}
+	if !back() {
+		t.Error("no way back to the QR code")
+	}
+}
+
 func TestRestoreFromTheLoginPage(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)

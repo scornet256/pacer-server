@@ -526,6 +526,16 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	answer(rw, http.StatusOK, result)
 }
 
-func (w *server) setup(rw http.ResponseWriter, r *http.Request) {
-	w.show(rw, r, http.StatusOK, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{"Wrong": false}})
+func (w *server) setup(rw http.ResponseWriter, r *http.Request) { w.showSetup(rw, r, http.StatusOK) }
+
+func (w *server) showSetup(rw http.ResponseWriter, r *http.Request, status int) {
+	phones, err := w.store.Devices(r.Context())
+	if err != nil {
+		w.fail(rw, r, err)
+		return
+	}
+	w.show(rw, r, status, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{
+		"Wrong": status != http.StatusOK,
+		"Phone": len(phones) > 0, // without one, the login page only leads back here
+	}})
 }

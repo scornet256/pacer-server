@@ -13,5 +13,6 @@
     <label class="setup-file">{{ icon "restore" }}<span>Restore a backup too? <strong data-file-name>choose a file</strong></span><input type="file" name="file" accept=".json,application/json"></label>
   </form>
   {{ if .Data.Wrong }}<p class="k-red">That code is not right, or it was already used.</p>{{ end }}
+  {{ if .Data.Phone }}<p class="link-help"><a href="/login">← Log in with your phone instead</a></p>{{ end }}
 </section>
 {{ end }}
