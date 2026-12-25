@@ -44,6 +44,7 @@ var (
 	ErrGone      = errors.New("this code has expired or was already scanned")
 	ErrWrongCode = errors.New("that code is not right")
 	ErrNotPaired = errors.New("this phone is not paired yet")
+	ErrSame      = errors.New("this phone is in this profile already")
 )
 
 // Link is one QR code on a screen.
@@ -88,9 +89,15 @@ func (l *Links) Start(kind Kind, space int64, agent string) Link {
 	return *link
 }
 
-// Scan is the phone reading the QR code; device is 0 when it is new here, which is fine for a login only when
-// newcomers are welcome. It works once per link.
-func (l *Links) Scan(token string, device int64, newcomers bool) (ticket string, link Link, err error) {
+// Phone is the one that scans. Everything is 0 when it is new here.
+type Phone struct {
+	ID    int64
+	Space int64 // that it is connected to, 0 when it disconnected itself
+}
+
+// Scan is the phone reading the QR code. One that is new can only log in when newcomers are welcome. It works once per
+// link.
+func (l *Links) Scan(token string, phone Phone, newcomers bool) (ticket string, link Link, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
@@ -98,8 +105,11 @@ func (l *Links) Scan(token string, device int64, newcomers bool) (ticket string,
 	if found == nil || found.State != Waiting {
 		return "", Link{}, ErrGone
 	}
-	if found.Kind == Login && device == 0 && !newcomers {
+	if found.Kind == Login && phone.ID == 0 && !newcomers {
 		return "", Link{}, ErrNotPaired
+	}
+	if found.Kind == Pair && phone.Space == found.Space {
+		return "", Link{}, ErrSame // the code still works for another phone
 	}
 	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
@@ -108,7 +118,7 @@ func (l *Links) Scan(token string, device int64, newcomers bool) (ticket string,
 	found.State = Scanned
 	found.Code = fmt.Sprintf("%06d", number)
 	found.ticket = rand.Text()
-	found.phone = device
+	found.phone = phone.ID
 	return found.ticket, *found, nil
 }
 

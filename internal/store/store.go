@@ -392,6 +392,22 @@ func (s *Space) RemoveDevice(ctx context.Context, id, session int64) error {
 	})
 }
 
+// Moved is a phone that went to another space. The browsers it logged in here stay, as they may be the only way left to
+// what is here. When there is nothing here, the space goes.
+func (s *Space) Moved(ctx context.Context, device int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET device = NULL WHERE space = ? AND device = ?", s.ID, device); err != nil {
+			return err
+		}
+		if err := changed(tx.ExecContext(ctx, "DELETE FROM devices WHERE space = ? AND id = ?", s.ID, device)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM spaces WHERE id = ?1
+			AND NOT EXISTS (SELECT 1 FROM runs WHERE space = ?1) AND NOT EXISTS (SELECT 1 FROM devices WHERE space = ?1)`, s.ID)
+		return err
+	})
+}
+
 // Session is a browser that is logged in.
 type Session struct {
 	ID      int64

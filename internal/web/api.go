@@ -48,6 +48,8 @@ func apiFail(rw http.ResponseWriter, err error) {
 		problem(rw, http.StatusForbidden, "wrong_code", err.Error())
 	case errors.Is(err, link.ErrNotPaired):
 		problem(rw, http.StatusForbidden, "not_paired", err.Error())
+	case errors.Is(err, link.ErrSame):
+		problem(rw, http.StatusConflict, "same_profile", err.Error())
 	case errors.Is(err, store.ErrFull):
 		problem(rw, http.StatusRequestEntityTooLarge, "full", err.Error())
 	case errors.Is(err, store.ErrBusy):
@@ -120,7 +122,11 @@ func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 		apiFail(rw, err)
 		return
 	}
-	ticket, found, err := w.links.Scan(body.Token, device.ID, newcomers)
+	scanner := link.Phone{ID: device.ID, Space: device.Space}
+	if device.Away {
+		scanner.Space = 0
+	}
+	ticket, found, err := w.links.Scan(body.Token, scanner, newcomers)
 	if err != nil {
 		apiFail(rw, err)
 		return
@@ -130,7 +136,7 @@ func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 		kind = link.Pair // the phone needs a key first; the browser is logged in along with it
 	}
 	answer(rw, http.StatusOK, map[string]any{
-		"ticket": ticket, "kind": kind, "browser": found.Agent, "server": w.host,
+		"ticket": ticket, "kind": kind, "move": kind == link.Pair && scanner.Space != 0, "browser": found.Agent, "server": w.host,
 		"expiresInS": int(time.Until(found.Expires).Seconds()),
 	})
 }
@@ -156,8 +162,13 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 	key := ""
 	err = w.links.Confirm(body.Ticket, body.Code, device.ID, func(l link.Link) (space, id int64, err error) {
 		switch {
+		case l.Kind == link.Pair && device.Away && device.Space == l.Space:
+			key, err = w.store.Space(l.Space).Return(r.Context(), device.ID, name)
 		case l.Kind == link.Pair:
 			id, key, err = w.store.Space(l.Space).AddDevice(r.Context(), name)
+			if err == nil && device.ID != 0 && !device.Away {
+				err = w.store.Space(device.Space).Moved(r.Context(), device.ID)
+			}
 			return l.Space, id, err
 		case device.ID == 0:
 			own, err := w.store.NewSpace(r.Context())

@@ -629,6 +629,46 @@ func TestTrash(t *testing.T) {
 	}
 }
 
+func TestMovingToAnotherProfile(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	api, here, there := &http.Client{}, s.browser(), s.browser()
+	key, _ := s.connect(here, "/login", "")["key"].(string)
+	s.do(api, "PUT", "/api/v1/runs/"+id, key, raw)
+	body, kind := s.form("file", string(raw))
+	s.do(there, "POST", "/restore", "", body, "Content-Type", kind)
+
+	// a phone that is here already is told so
+	at := s.links.Start(link.Pair, 1, "")
+	if status, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token}); status != 409 || got["error"] != "same_profile" {
+		t.Errorf("the same profile: %d %v", status, got)
+	}
+	// one of another profile gets to know that
+	at = s.links.Start(link.Pair, 2, "")
+	if _, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token}); got["move"] != true || got["kind"] != "pair" {
+		t.Errorf("another profile: %v", got)
+	}
+
+	moved, _ := s.connect(there, "/settings/pair", key)["key"].(string)
+	if status, _, _ := s.do(api, "GET", "/api/v1/runs", key, nil); status != 401 {
+		t.Errorf("the key of the old profile still works: %d", status)
+	}
+	if status, _, _ := s.do(api, "GET", "/api/v1/runs/"+id, moved, nil); status != 200 {
+		t.Errorf("the run in the new profile: %d", status)
+	}
+	if _, _, at := s.do(here, "GET", "/runs/"+id, "", nil); at != "/runs/"+id {
+		t.Error("the old profile cannot be reached any more")
+	}
+
+	// back again; and a profile that has nothing left goes
+	s.trash(there, id)
+	s.post(there, "/runs/trash/empty")
+	s.connect(here, "/settings/pair", moved)
+	if spaces, _ := s.store.Spaces(t.Context()); len(spaces) != 1 || spaces[0].ID != 1 {
+		t.Errorf("left: %+v", spaces)
+	}
+}
+
 func TestDeleteProfile(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)

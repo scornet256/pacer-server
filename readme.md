@@ -30,6 +30,8 @@ The login page shows a QR code. Scan it in Pacer, then type the 6 digits that ap
 - A phone that is new here gets a space of its own, with only its own runs, and the browser is logged in to it.
 - A phone that is known logs the browser in to its space.
 - A second phone for the same runs: log in, and scan the code under *settings*, *pair a phone*, with it.
+- A phone of another space that scans that code can move: it asks first, and then sends its runs to the new space. What
+  was in the old one stays there, for browsers that are logged in to it.
 - A phone that disconnects can come back to its space by scanning again. One that is removed in *settings* cannot.
 
 Anyone who can reach the server can get a space. There is room for 250 MB of packed runs in each, thousands of runs,
@@ -56,16 +58,16 @@ ever deletes a run on a phone.
 The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own space. Runs are
 `pacer.run/v1` documents, described in `docs/sync.md` of the app, and come back exactly as they were sent.
 
-| request                        | what                                                               |
-| ------------------------------ | ------------------------------------------------------------------ |
-| `POST /api/v1/link/scan`       | `{token}` from the QR code gives `{ticket, kind, browser, server}` |
-| `POST /api/v1/link/confirm`    | `{ticket, code, name}` gives `{key}` when pairing                  |
-| `GET /api/v1/status`           | whether the key still works                                        |
-| `GET /api/v1/runs`             | id, start and distance of every run                                |
-| `GET /api/v1/runs/{id}`        | one run                                                            |
-| `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site |
-| `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                |
-| `DELETE /api/v1/device`        | disconnect; the key then only serves to come back by scanning      |
+| request                        | what                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `POST /api/v1/link/scan`       | `{token}` from the QR code gives `{ticket, kind, move, browser, server}` |
+| `POST /api/v1/link/confirm`    | `{ticket, code, name}` gives `{key}` when pairing                        |
+| `GET /api/v1/status`           | whether the key still works                                              |
+| `GET /api/v1/runs`             | id, start and distance of every run                                      |
+| `GET /api/v1/runs/{id}`        | one run                                                                  |
+| `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site       |
+| `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                      |
+| `DELETE /api/v1/device`        | disconnect; the key then only serves to come back by scanning            |
 
 ## Working on it
 
