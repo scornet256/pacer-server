@@ -49,7 +49,7 @@
       {{ block "main" . }}{{ end }}
     </main>
     <footer class="statusline">
-      <span class="seg seg-branch">{{ icon "branch" }}pacer-server {{ .Version }}</span>
+      <a class="seg seg-branch" href="https://git.simoncor.net/golang/pacer-server" rel="noreferrer" title="source code, AGPL-3.0">{{ icon "branch" }}pacer-server {{ .Version }}</a>
       <span class="seg">{{ .Host }}</span>
       <span class="seg seg-year">© {{ .Year }} Simon Cornet</span>
     </footer>

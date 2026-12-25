@@ -82,3 +82,27 @@ The look comes from [simoncor.net](https://simoncor.net). Bundled: MapLibre GL J
 JetBrains Mono (OFL). Map tiles come from [OpenFreeMap](https://openfreemap.org), so a browser that opens a run asks
 them for the map around it. The weather of a run comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the
 server asks for it once per run, with the date and the place rounded to some 10 km.
+
+## Thanks
+
+![Thanks to the projects below](docs/thanks.svg)
+
+Pacer stands on the work of others. If you like it, have a look at them too:
+
+- [Open-Meteo](https://open-meteo.com): free weather data for everyone (CC BY 4.0)
+- [OpenStreetMap](https://www.openstreetmap.org/copyright): the map itself, made by its contributors (ODbL)
+- [OpenFreeMap](https://openfreemap.org): hosts the map tiles, free and without a key
+- [MapLibre](https://maplibre.org): draws the maps (BSD)
+- [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) and [rsc.io/qr](https://github.com/rsc/qr): the database and
+  the QR codes, in pure Go
+- [Maven Pro](https://fonts.google.com/specimen/Maven+Pro) and
+  [JetBrains Mono](https://www.jetbrains.com/lp/mono/): the letters (OFL)
+
+## Licence
+
+Copyright © 2026 Simon Cornet. Free software under the [GNU AGPL](LICENSE), version 3 or later: use it, change it, host
+it and share it. Whoever shares it, or lets others use a changed version over a network, has to give those people the
+source code under the same licence.
+
+The licence is for the code, not for the name Pacer or its logo: please give a fork a name and logo of its own.
+Contributions are welcome, and fall under the same licence.
