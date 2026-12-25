@@ -13,7 +13,7 @@
   </form>
 </section>
 <section class="block t-files">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cp runs.json backup/</span></div>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">tar czf backup.tgz data.json</span></div>
   <h2 class="show-title">Backup and restore</h2>
   <p class="files-hint">One file with all runs and your units, the same kind the app makes. Importing adds the runs that are not here yet.</p>
   {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
