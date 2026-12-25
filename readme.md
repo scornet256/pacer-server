@@ -1,7 +1,7 @@
 # pacer-server
 
 Keeps a copy of the runs of [Pacer](https://git.simoncor.net/simon/pacer) and shows them on a website. One small
-program with one SQLite file; no accounts, no passwords.
+program with one SQLite file; no accounts, no passwords: your phone is what tells who you are.
 
 ## Running it
 
@@ -12,36 +12,42 @@ program needs nothing else on the system.
 PACER_URL=https://pacer.example.com ./pacer-server
 ```
 
-| variable        | what                                 | default                 |
-| --------------- | ------------------------------------ | ----------------------- |
-| `PACER_URL`     | address that browsers and phones use | `http://localhost:8080` |
-| `PACER_LISTEN`  | address to listen on                 | `:8080`                 |
-| `PACER_DATA`    | folder of the database               | `./data`                |
-| `PACER_WEATHER` | `off` stops looking up the weather   | on                      |
-| `TZ`            | time zone for dates                  | `Europe/Amsterdam`      |
+| variable          | what                                     | default                 |
+| ----------------- | ---------------------------------------- | ----------------------- |
+| `PACER_URL`       | address that browsers and phones use     | `http://localhost:8080` |
+| `PACER_LISTEN`    | address to listen on                     | `:8080`                 |
+| `PACER_DATA`      | folder of the database                   | `./data`                |
+| `PACER_NEWCOMERS` | `off` keeps out phones that are new here | on                      |
+| `PACER_WEATHER`   | `off` stops looking up the weather       | on                      |
+| `TZ`              | time zone for dates                      | `Europe/Amsterdam`      |
 
 Put a proxy that does HTTPS in front of it.
 
-## Pairing and logging in
+## Logging in
 
-1. The log of a new server has a one-time setup code. Enter it at `/setup`.
-2. The site shows a QR code. Scan it in Pacer, then type the 6 digits that appear on the site into the app.
-3. From then on, log in anywhere by scanning the QR code on the login page with that phone.
+The login page shows a QR code. Scan it in Pacer, then type the 6 digits that appear on the site into the app.
 
-Lost the phone? `pacer-server setup-code` gives a new code; run it as the user of the
-server, with the same `PACER_DATA`. Phones and browsers are listed in
-*settings*, where each can be removed.
+- A phone that is new here gets a space of its own, with only its own runs, and the browser is logged in to it.
+- A phone that is known logs the browser in to its space.
+- A second phone for the same runs: log in, and scan the code under *settings*, *pair a phone*, with it.
+- A phone that disconnects can come back to its space by scanning again. One that is removed in *settings* cannot.
+
+Anyone who can reach the server can get a space. There is room for 250 MB of packed runs in each, thousands of runs,
+and for 20 new spaces a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
+
+Lost the phone, and no browser is logged in any more? On the server, as its user and with the same `PACER_DATA` and
+`PACER_URL`: `pacer-server spaces` lists the spaces, and `pacer-server login-link <space>` gives a link that logs in
+once.
 
 ## Files
 
 *Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
-That also works without a phone, after logging in with a setup code; the page for that code takes a backup along at
-once.
+Without a phone, *start from a backup file* on the login page makes a new space with the runs in it.
 
 ## API
 
-The app sends `Authorization: Bearer <key>`, with the key it got when pairing. Runs are `pacer.run/v1` documents,
-described in `docs/sync.md` of the app, and come back exactly as they were sent.
+The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own space. Runs are
+`pacer.run/v1` documents, described in `docs/sync.md` of the app, and come back exactly as they were sent.
 
 | request                        | what                                                               |
 | ------------------------------ | ------------------------------------------------------------------ |
@@ -52,12 +58,13 @@ described in `docs/sync.md` of the app, and come back exactly as they were sent.
 | `GET /api/v1/runs/{id}`        | one run                                                            |
 | `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site |
 | `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                |
-| `DELETE /api/v1/device`        | unpair this phone                                                  |
+| `DELETE /api/v1/device`        | disconnect; the key then only serves to come back by scanning      |
 
 ## Working on it
 
 ```sh
 go run . import pacer-export.json   # an export from the app
+go run . login-link                 # to see those runs
 go run .                            # http://localhost:8080
 go test ./... && golangci-lint run
 ```

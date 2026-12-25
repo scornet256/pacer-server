@@ -1,5 +1,6 @@
 // Package store keeps everything in one SQLite file: the runs exactly as the phone sent them, a row per run for the
-// lists, the phones, and the browsers that are logged in.
+// lists, the phones, and the browsers that are logged in. All of that belongs to a space: the first phone of a person
+// makes one, and nobody sees anything of another space.
 package store
 
 import (
@@ -13,7 +14,6 @@ import (
 	"errors"
 	"io"
 	"strconv"
-	"strings"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/run"
@@ -25,7 +25,18 @@ import (
 var (
 	ErrNotFound = errors.New("not found")
 	ErrDeleted  = errors.New("this run was deleted on the server")
+	ErrFull     = errors.New("there is no room for more runs")
+	ErrBusy     = errors.New("too many newcomers today, try again tomorrow")
 )
+
+// Anyone who can reach the server can get a space, so these keep a stranger from filling the disk.
+const (
+	maxSpace     = 250 << 20 // packed; a run of an hour is less than 0.1 MB
+	maxNewSpaces = 20        // in a day
+)
+
+// codeTTL is how long a login link works.
+const codeTTL = 24 * time.Hour
 
 // SessionTTL is how long a browser stays logged in without a visit.
 const SessionTTL = 90 * 24 * time.Hour
@@ -51,6 +62,67 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL, updated INTEGE
 `, `
 -- NULL: there is no weather to be had for this run
 CREATE TABLE weather (run TEXT PRIMARY KEY REFERENCES runs (id) ON DELETE CASCADE, weather TEXT) STRICT;
+`, `
+-- everything gets a space; what was here goes to the first one
+CREATE TABLE spaces (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL) STRICT;
+INSERT INTO spaces SELECT 1, unixepoch() * 1000 WHERE EXISTS (SELECT 1 FROM runs) OR EXISTS (SELECT 1 FROM devices)
+	OR EXISTS (SELECT 1 FROM sessions) OR EXISTS (SELECT 1 FROM deleted_runs);
+
+ALTER TABLE runs RENAME TO old_runs;
+ALTER TABLE weather RENAME TO old_weather;
+ALTER TABLE deleted_runs RENAME TO old_deleted_runs;
+ALTER TABLE devices RENAME TO old_devices;
+ALTER TABLE sessions RENAME TO old_sessions;
+ALTER TABLE settings RENAME TO old_settings;
+
+CREATE TABLE runs (
+	n INTEGER PRIMARY KEY, space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+	id TEXT NOT NULL, start INTEGER NOT NULL, name TEXT NOT NULL, schedule TEXT NOT NULL,
+	distance_m REAL NOT NULL, run_distance_m REAL NOT NULL, duration_s REAL NOT NULL, moving_s REAL NOT NULL,
+	breaks INTEGER NOT NULL, outline TEXT NOT NULL, uploaded INTEGER NOT NULL, document BLOB NOT NULL,
+	UNIQUE (space, id)
+) STRICT;
+CREATE TABLE weather (run INTEGER PRIMARY KEY REFERENCES runs (n) ON DELETE CASCADE, weather TEXT) STRICT;
+CREATE TABLE deleted_runs (
+	space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE, id TEXT NOT NULL, deleted INTEGER NOT NULL,
+	PRIMARY KEY (space, id)
+) STRICT;
+-- away: the phone disconnected itself, and may come back with its old key
+CREATE TABLE devices (
+	id INTEGER PRIMARY KEY AUTOINCREMENT, space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+	name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, seen INTEGER NOT NULL,
+	away INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE sessions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT, space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+	token TEXT NOT NULL UNIQUE, agent TEXT NOT NULL,
+	device INTEGER REFERENCES devices (id) ON DELETE CASCADE, created INTEGER NOT NULL, seen INTEGER NOT NULL
+) STRICT;
+CREATE TABLE settings (
+	space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+	key TEXT NOT NULL, value BLOB NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (space, key)
+) STRICT;
+CREATE TABLE codes (
+	code TEXT PRIMARY KEY, space INTEGER NOT NULL REFERENCES spaces (id) ON DELETE CASCADE, created INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m, duration_s, moving_s, breaks, outline,
+	uploaded, document) SELECT 1, id, start, name, schedule, distance_m, run_distance_m, duration_s, moving_s, breaks,
+	outline, uploaded, document FROM old_runs;
+INSERT INTO weather SELECT runs.n, old_weather.weather FROM old_weather JOIN runs ON runs.id = old_weather.run;
+INSERT INTO deleted_runs SELECT 1, id, deleted FROM old_deleted_runs;
+INSERT INTO devices SELECT id, 1, name, token, created, seen, 0 FROM old_devices;
+INSERT INTO sessions SELECT id, 1, token, agent, device, created, seen FROM old_sessions;
+INSERT INTO settings SELECT 1, key, value, updated FROM old_settings
+	WHERE key <> 'setup-code' AND EXISTS (SELECT 1 FROM spaces);
+
+DROP TABLE old_weather;
+DROP TABLE old_runs;
+DROP TABLE old_deleted_runs;
+DROP TABLE old_sessions;
+DROP TABLE old_devices;
+DROP TABLE old_settings;
+CREATE INDEX runs_start ON runs (space, start);
 `}
 
 // Store is the database.
@@ -121,7 +193,7 @@ type Row struct {
 func (r Row) PaceS() float64 { return run.Pace(r.RunDistanceM, r.MovingS) }
 
 // SaveRun stores a run with the document it came from; the same run again replaces it.
-func (s *Store) SaveRun(ctx context.Context, d *run.Document, raw []byte) error {
+func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error {
 	var packed bytes.Buffer
 	zip := gzip.NewWriter(&packed)
 	if _, err := zip.Write(raw); err != nil {
@@ -132,28 +204,36 @@ func (s *Store) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var gone int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM deleted_runs WHERE id = ?", d.ID).Scan(&gone); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM deleted_runs WHERE space = ? AND id = ?", s.ID, d.ID).Scan(&gone); err != nil {
 			return err
 		}
 		if gone > 0 {
 			return ErrDeleted
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO runs (id, start, name, schedule, distance_m, run_distance_m,
-			duration_s, moving_s, breaks, outline, uploaded, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET start = excluded.start, name = excluded.name, schedule = excluded.schedule,
+		var size int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(length(document)), 0) FROM runs WHERE space = ? AND id <> ?",
+			s.ID, d.ID).Scan(&size); err != nil {
+			return err
+		}
+		if size+int64(packed.Len()) > maxSpace {
+			return ErrFull
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
+			duration_s, moving_s, breaks, outline, uploaded, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (space, id) DO UPDATE SET start = excluded.start, name = excluded.name, schedule = excluded.schedule,
 			distance_m = excluded.distance_m, run_distance_m = excluded.run_distance_m, duration_s = excluded.duration_s,
 			moving_s = excluded.moving_s, breaks = excluded.breaks, outline = excluded.outline,
 			uploaded = excluded.uploaded, document = excluded.document`,
-			d.ID, d.StartTime.UnixMilli(), d.Name, d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
+			s.ID, d.ID, d.StartTime.UnixMilli(), d.Name, d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
 			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), packed.Bytes())
 		return err
 	})
 }
 
 // Runs lists all runs, newest first.
-func (s *Store) Runs(ctx context.Context) ([]Row, error) {
+func (s *Space) Runs(ctx context.Context) ([]Row, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, start, name, schedule, distance_m, run_distance_m, duration_s,
-		moving_s, breaks, outline FROM runs ORDER BY start DESC`)
+		moving_s, breaks, outline FROM runs WHERE space = ? ORDER BY start DESC`, s.ID)
 	return collect(rows, err, func(r *Row) []any {
 		return []any{
 			&r.ID, millis{&r.Start}, &r.Name, &r.Schedule, &r.DistanceM, &r.RunDistanceM, &r.DurationS,
@@ -163,16 +243,20 @@ func (s *Store) Runs(ctx context.Context) ([]Row, error) {
 }
 
 // DistanceM adds up the distance of all runs.
-func (s *Store) DistanceM(ctx context.Context) (float64, error) {
+func (s *Space) DistanceM(ctx context.Context) (float64, error) {
 	var sum float64
-	err := s.db.QueryRowContext(ctx, "SELECT total(distance_m) FROM runs").Scan(&sum)
+	err := s.db.QueryRowContext(ctx, "SELECT total(distance_m) FROM runs WHERE space = ?", s.ID).Scan(&sum)
 	return sum, err
 }
 
 // Document gives a run back exactly as it was sent.
-func (s *Store) Document(ctx context.Context, id string) ([]byte, error) {
+func (s *Space) Document(ctx context.Context, id string) ([]byte, error) {
+	return document(s.db.QueryRowContext(ctx, "SELECT document FROM runs WHERE space = ? AND id = ?", s.ID, id))
+}
+
+func document(row *sql.Row) ([]byte, error) {
 	var packed []byte
-	err := s.db.QueryRowContext(ctx, "SELECT document FROM runs WHERE id = ?", id).Scan(&packed)
+	err := row.Scan(&packed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -186,134 +270,223 @@ func (s *Store) Document(ctx context.Context, id string) ([]byte, error) {
 }
 
 // DeleteRun removes a run and remembers that, so a phone that still has it does not bring it back.
-func (s *Store) DeleteRun(ctx context.Context, id string) error {
+func (s *Space) DeleteRun(ctx context.Context, id string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := changed(tx.ExecContext(ctx, "DELETE FROM runs WHERE id = ?", id)); err != nil {
+		if err := changed(tx.ExecContext(ctx, "DELETE FROM runs WHERE space = ? AND id = ?", s.ID, id)); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO deleted_runs VALUES (?, ?)", id, time.Now().UnixMilli())
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO deleted_runs VALUES (?, ?, ?)", s.ID, id, time.Now().UnixMilli())
 		return err
 	})
+}
+
+// Space is what belongs to one person: runs, phones, browsers and settings.
+type Space struct {
+	*Store
+
+	ID int64
+}
+
+// Space gives access to one space.
+func (s *Store) Space(id int64) *Space { return &Space{s, id} }
+
+// NewSpace makes an empty one.
+func (s *Store) NewSpace(ctx context.Context) (*Space, error) {
+	now := time.Now()
+	var id int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var today int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM spaces WHERE created > ?",
+			now.Add(-24*time.Hour).UnixMilli()).Scan(&today); err != nil {
+			return err
+		}
+		if today >= maxNewSpaces {
+			return ErrBusy
+		}
+		return tx.QueryRowContext(ctx, "INSERT INTO spaces (created) VALUES (?) RETURNING id", now.UnixMilli()).Scan(&id)
+	})
+	return s.Space(id), err
+}
+
+// Remove deletes the space with everything in it.
+func (s *Space) Remove(ctx context.Context) error {
+	return changed(s.db.ExecContext(ctx, "DELETE FROM spaces WHERE id = ?", s.ID))
+}
+
+// Overview is what the command line shows of a space: enough to recognise it by.
+type Overview struct {
+	ID     int64
+	Phones string
+	Runs   int
+}
+
+// Spaces lists all spaces.
+func (s *Store) Spaces(ctx context.Context) ([]Overview, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,
+		coalesce((SELECT group_concat(name, ', ') FROM devices WHERE space = spaces.id), ''),
+		(SELECT count(*) FROM runs WHERE space = spaces.id) FROM spaces ORDER BY id`)
+	return collect(rows, err, func(o *Overview) []any { return []any{&o.ID, &o.Phones, &o.Runs} })
 }
 
 // Device is a paired phone.
 type Device struct {
 	ID      int64
+	Space   int64
 	Name    string
 	Created time.Time
 	Seen    time.Time
+	Away    bool // it disconnected itself: its key only still serves to come back to this space
+}
+
+const deviceColumns = "id, space, name, created, seen, away"
+
+func (d *Device) fields() []any {
+	return []any{&d.ID, &d.Space, &d.Name, millis{&d.Created}, millis{&d.Seen}, &d.Away}
 }
 
 // AddDevice pairs a phone and returns its key, which is only stored as a hash.
-func (s *Store) AddDevice(ctx context.Context, name string) (id int64, token string, err error) {
+func (s *Space) AddDevice(ctx context.Context, name string) (id int64, token string, err error) {
 	token = newToken()
 	now := time.Now().UnixMilli()
-	res, err := s.db.ExecContext(ctx, "INSERT INTO devices (name, token, created, seen) VALUES (?, ?, ?, ?)",
-		name, hash(token), now, now)
-	if err != nil {
-		return 0, "", err
-	}
-	id, err = res.LastInsertId()
+	err = s.db.QueryRowContext(ctx,
+		"INSERT INTO devices (space, name, token, created, seen) VALUES (?, ?, ?, ?, ?) RETURNING id",
+		s.ID, name, hash(token), now, now).Scan(&id)
 	return id, token, err
 }
 
-// DeviceByToken finds the phone a key belongs to.
-func (s *Store) DeviceByToken(ctx context.Context, token string) (int64, error) {
-	return s.seen(ctx, "UPDATE devices SET seen = ? WHERE token = ? RETURNING id", time.Now().UnixMilli(), hash(token))
+// DeviceByToken finds the phone a key belongs to, also one that is away.
+func (s *Store) DeviceByToken(ctx context.Context, token string) (Device, error) {
+	var d Device
+	err := s.db.QueryRowContext(ctx, "UPDATE devices SET seen = ? WHERE token = ? RETURNING "+deviceColumns,
+		time.Now().UnixMilli(), hash(token)).Scan(d.fields()...)
+	return d, known(err)
 }
 
-// Devices lists the paired phones.
-func (s *Store) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, name, created, seen FROM devices ORDER BY created")
-	return collect(rows, err, func(d *Device) []any { return []any{&d.ID, &d.Name, millis{&d.Created}, millis{&d.Seen}} })
+// Devices lists the phones.
+func (s *Space) Devices(ctx context.Context) ([]Device, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+deviceColumns+" FROM devices WHERE space = ? ORDER BY created", s.ID)
+	return collect(rows, err, (*Device).fields)
 }
 
-// RemoveDevice unpairs a phone and logs out the browsers it logged in.
-func (s *Store) RemoveDevice(ctx context.Context, id int64) error {
-	return changed(s.db.ExecContext(ctx, "DELETE FROM devices WHERE id = ?", id))
+// Leave is a phone that disconnects itself. The browsers it logged in are logged out.
+func (s *Space) Leave(ctx context.Context, device int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE space = ? AND device = ?", s.ID, device); err != nil {
+			return err
+		}
+		return changed(tx.ExecContext(ctx, "UPDATE devices SET away = 1 WHERE space = ? AND id = ?", s.ID, device))
+	})
+}
+
+// Return is a phone that was away and comes back; it gets a new key.
+func (s *Space) Return(ctx context.Context, device int64, name string) (token string, err error) {
+	token = newToken()
+	return token, changed(s.db.ExecContext(ctx,
+		"UPDATE devices SET away = 0, name = ?, token = ?, seen = ? WHERE space = ? AND id = ? AND away = 1",
+		name, hash(token), time.Now().UnixMilli(), s.ID, device))
+}
+
+// RemoveDevice unpairs a phone for good and logs out the browsers it logged in, except the one that asks for it: that
+// may be the only way in that is left.
+func (s *Space) RemoveDevice(ctx context.Context, id, session int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET device = NULL WHERE space = ? AND id = ? AND device = ?",
+			s.ID, session, id); err != nil {
+			return err
+		}
+		return changed(tx.ExecContext(ctx, "DELETE FROM devices WHERE space = ? AND id = ?", s.ID, id))
+	})
 }
 
 // Session is a browser that is logged in.
 type Session struct {
 	ID      int64
+	Space   int64
 	Agent   string
 	Created time.Time
 	Seen    time.Time
 }
 
-// AddSession logs a browser in; device is 0 for one that used the setup code.
-func (s *Store) AddSession(ctx context.Context, agent string, device int64) (string, error) {
+const sessionColumns = "id, space, agent, created, seen"
+
+func (x *Session) fields() []any {
+	return []any{&x.ID, &x.Space, &x.Agent, millis{&x.Created}, millis{&x.Seen}}
+}
+
+// AddSession logs a browser in; device is 0 when no phone did that.
+func (s *Space) AddSession(ctx context.Context, agent string, device int64) (string, error) {
 	token := newToken()
 	now := time.Now().UnixMilli()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO sessions (token, agent, device, created, seen) VALUES (?, ?, ?, ?, ?)",
-		hash(token), agent, sql.NullInt64{Int64: device, Valid: device != 0}, now, now)
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO sessions (space, token, agent, device, created, seen) VALUES (?, ?, ?, ?, ?, ?)",
+		s.ID, hash(token), agent, sql.NullInt64{Int64: device, Valid: device != 0}, now, now)
 	return token, err
 }
 
 // SessionByToken finds a login that is still good.
-func (s *Store) SessionByToken(ctx context.Context, token string) (int64, error) {
+func (s *Store) SessionByToken(ctx context.Context, token string) (Session, error) {
 	now := time.Now()
-	return s.seen(ctx, "UPDATE sessions SET seen = ? WHERE token = ? AND seen > ? RETURNING id",
-		now.UnixMilli(), hash(token), now.Add(-SessionTTL).UnixMilli())
+	var x Session
+	err := s.db.QueryRowContext(ctx, "UPDATE sessions SET seen = ? WHERE token = ? AND seen > ? RETURNING "+sessionColumns,
+		now.UnixMilli(), hash(token), now.Add(-SessionTTL).UnixMilli()).Scan(x.fields()...)
+	return x, known(err)
 }
 
 // Sessions lists the browsers that are logged in, and clears out the old ones.
-func (s *Store) Sessions(ctx context.Context) ([]Session, error) {
+func (s *Space) Sessions(ctx context.Context) ([]Session, error) {
 	old := time.Now().Add(-SessionTTL).UnixMilli()
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE seen <= ?", old); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id, agent, created, seen FROM sessions ORDER BY seen DESC")
-	return collect(rows, err, func(x *Session) []any { return []any{&x.ID, &x.Agent, millis{&x.Created}, millis{&x.Seen}} })
+	rows, err := s.db.QueryContext(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE space = ? ORDER BY seen DESC", s.ID)
+	return collect(rows, err, (*Session).fields)
 }
 
 // RemoveSession logs a browser out.
-func (s *Store) RemoveSession(ctx context.Context, id int64) error {
-	return changed(s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id))
+func (s *Space) RemoveSession(ctx context.Context, id int64) error {
+	return changed(s.db.ExecContext(ctx, "DELETE FROM sessions WHERE space = ? AND id = ?", s.ID, id))
 }
 
-const setupKey = "setup-code"
-
-// NewSetupCode replaces the one-time code that logs in without a phone.
-func (s *Store) NewSetupCode(ctx context.Context) (string, error) {
-	text := rand.Text()
-	code := text[:4] + "-" + text[4:8] + "-" + text[8:12] + "-" + text[12:16]
-	return code, s.PutSetting(ctx, setupKey, []byte(hash(normal(code))))
+// NewCode makes a code that logs in once without a phone.
+func (s *Space) NewCode(ctx context.Context) (string, error) {
+	code := newToken()
+	_, err := s.db.ExecContext(ctx, "INSERT INTO codes SELECT ?, id, ? FROM spaces WHERE id = ?",
+		hash(code), time.Now().UnixMilli(), s.ID)
+	return code, err
 }
 
-// UseSetupCode checks the code; the right one stops working.
-func (s *Store) UseSetupCode(ctx context.Context, code string) error {
-	return changed(s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = ? AND value = ?",
-		setupKey, []byte(hash(normal(code)))))
+// UseCode gives the space of a code, which stops working.
+func (s *Store) UseCode(ctx context.Context, code string) (*Space, error) {
+	var space, created int64
+	err := s.db.QueryRowContext(ctx, "DELETE FROM codes WHERE code = ? RETURNING space, created", hash(code)).
+		Scan(&space, &created)
+	if err == nil && time.Since(time.UnixMilli(created)) > codeTTL {
+		err = ErrNotFound
+	}
+	return s.Space(space), known(err)
 }
 
-func normal(code string) string {
-	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(code))
+func known(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // PutSetting stores a value.
-func (s *Store) PutSetting(ctx context.Context, key string, value []byte) error {
-	_, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO settings VALUES (?, ?, ?)", key, value, time.Now().UnixMilli())
+func (s *Space) PutSetting(ctx context.Context, key string, value []byte) error {
+	_, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO settings VALUES (?, ?, ?, ?)", s.ID, key, value, time.Now().UnixMilli())
 	return err
 }
 
 // Setting reads a value.
-func (s *Store) Setting(ctx context.Context, key string) ([]byte, error) {
+func (s *Space) Setting(ctx context.Context, key string) ([]byte, error) {
 	var value []byte
-	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", key).Scan(&value)
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE space = ? AND key = ?", s.ID, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return value, err
-}
-
-func (s *Store) seen(ctx context.Context, query string, args ...any) (int64, error) {
-	var id int64
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return id, err
 }
 
 func newToken() string { return rand.Text() + rand.Text() }

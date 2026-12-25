@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -81,10 +82,10 @@ func (w *server) parse() error {
 func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name string, p page) {
 	p.Host, p.Assets, p.Version, p.Year, p.Dark, p.Light = w.host, w.assets, w.Version, time.Now().Year(), dark, light
 	p.U = w.units(r)
-	p.User = r.Context().Value(sessionKey{}) != nil
+	p.User = login(r).ID != 0
 	if p.User {
 		var err error
-		if p.TotalM, err = w.store.DistanceM(r.Context()); err != nil {
+		if p.TotalM, err = w.space(r).DistanceM(r.Context()); err != nil {
 			slog.Error("adding up the distance failed", "error", err)
 		}
 	}
@@ -224,7 +225,12 @@ func (w *server) weeks(rows []store.Row, now time.Time) []week {
 }
 
 func (w *server) home(rw http.ResponseWriter, r *http.Request) {
-	rows, err := w.store.Runs(r.Context())
+	rows, err := w.space(r).Runs(r.Context())
+	if err != nil {
+		w.fail(rw, r, err)
+		return
+	}
+	phones, err := w.space(r).Devices(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -245,7 +251,7 @@ func (w *server) home(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.show(rw, r, http.StatusOK, "home", page{Title: "Overview", Path: "~", Tab: "home", Data: map[string]any{
-		"All": totals[3], "Totals": totals[:3], "Weeks": w.weeks(rows, now), "Latest": rows[:min(latestShown, len(rows))],
+		"Paired": len(phones) > 0, "All": totals[3], "Totals": totals[:3], "Weeks": w.weeks(rows, now), "Latest": rows[:min(latestShown, len(rows))],
 	}})
 }
 
@@ -257,7 +263,7 @@ type month struct {
 }
 
 func (w *server) runs(rw http.ResponseWriter, r *http.Request) {
-	rows, err := w.store.Runs(r.Context())
+	rows, err := w.space(r).Runs(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -311,7 +317,7 @@ type chart struct {
 }
 
 func (w *server) run(rw http.ResponseWriter, r *http.Request) {
-	raw, err := w.store.Document(r.Context(), r.PathValue("id"))
+	raw, err := w.space(r).Document(r.Context(), r.PathValue("id"))
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -345,7 +351,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 			strings.ToLower(s.Type), label, seconds, s.DistanceM, run.Pace(s.DistanceM, seconds),
 		})
 	}
-	sky, err := w.store.Weather(r.Context(), d.ID)
+	sky, err := w.space(r).Weather(r.Context(), d.ID)
 	if err != nil {
 		slog.Error("reading the weather failed", "error", err)
 	}
@@ -377,7 +383,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) download(rw http.ResponseWriter, r *http.Request) {
-	raw, err := w.store.Document(r.Context(), r.PathValue("id"))
+	raw, err := w.space(r).Document(r.Context(), r.PathValue("id"))
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -388,7 +394,7 @@ func (w *server) download(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) deleteRun(rw http.ResponseWriter, r *http.Request) {
-	if err := w.store.DeleteRun(r.Context(), r.PathValue("id")); err != nil {
+	if err := w.space(r).DeleteRun(r.Context(), r.PathValue("id")); err != nil {
 		w.fail(rw, r, err)
 		return
 	}
@@ -398,30 +404,32 @@ func (w *server) deleteRun(rw http.ResponseWriter, r *http.Request) {
 // ---------- settings ----------
 
 func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
-	phones, err := w.store.Devices(r.Context())
+	phones, err := w.space(r).Devices(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
-	sessions, err := w.store.Sessions(r.Context())
+	sessions, err := w.space(r).Sessions(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
 	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
-		"Phones": phones, "Sessions": sessions, "This": r.Context().Value(sessionKey{}), "Message": importMessage(r.FormValue("import")),
+		"Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
 	}})
 }
 
 func (w *server) removeDevice(rw http.ResponseWriter, r *http.Request) {
-	w.remove(rw, r, w.store.RemoveDevice)
+	w.remove(rw, r, func(ctx context.Context, id int64) error {
+		return w.space(r).RemoveDevice(ctx, id, login(r).ID)
+	})
 }
 
 func (w *server) removeSession(rw http.ResponseWriter, r *http.Request) {
-	w.remove(rw, r, w.store.RemoveSession)
+	w.remove(rw, r, w.space(r).RemoveSession)
 }
 
-func (w *server) remove(rw http.ResponseWriter, r *http.Request, work removal) {
+func (w *server) remove(rw http.ResponseWriter, r *http.Request, work func(context.Context, int64) error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		err = store.ErrNotFound
@@ -436,11 +444,9 @@ func (w *server) remove(rw http.ResponseWriter, r *http.Request, work removal) {
 }
 
 func (w *server) logout(rw http.ResponseWriter, r *http.Request) {
-	if id, ok := r.Context().Value(sessionKey{}).(int64); ok {
-		if err := w.store.RemoveSession(r.Context(), id); err != nil && !errors.Is(err, store.ErrNotFound) {
-			w.fail(rw, r, err)
-			return
-		}
+	if err := w.space(r).RemoveSession(r.Context(), login(r).ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		w.fail(rw, r, err)
+		return
 	}
 	w.cookie(rw, sessionCookie, "", 0)
 	http.Redirect(rw, r, "/login", http.StatusSeeOther)
@@ -453,24 +459,15 @@ func (w *server) pair(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) login(rw http.ResponseWriter, r *http.Request) {
-	if w.session(r) != 0 {
+	if w.session(r).ID != 0 {
 		http.Redirect(rw, r, "/", http.StatusSeeOther)
-		return
-	}
-	phones, err := w.store.Devices(r.Context())
-	if err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	if len(phones) == 0 {
-		http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 		return
 	}
 	w.showLink(rw, r, link.Login, page{Title: "Log in", Path: "~"})
 }
 
 func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kind, p page) {
-	started := w.links.Start(kind, browser(r.UserAgent()))
+	started := w.links.Start(kind, login(r).Space, browser(r.UserAgent()))
 	// The token comes after a #, so no server or proxy ever has it in a log.
 	address := w.BaseURL + "/link#" + started.Token
 	code, err := qr.Encode(address, qr.M)
@@ -487,7 +484,13 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 		}
 	}
 	w.cookie(rw, linkCookie, started.Browser, link.TTL)
+	newcomers, err := w.newcomers(r.Context())
+	if err != nil {
+		w.fail(rw, r, err)
+		return
+	}
 	p.Data = map[string]any{
+		"Newcomers": newcomers, "Message": importMessage(r.FormValue("import")),
 		"Kind": string(kind), "Squares": squares.String(),
 		"App":  template.URL("pacer:" + address), //nolint:gosec // our own address
 		"Size": code.Size + 8, "Seconds": int(link.TTL.Seconds()),
@@ -521,7 +524,7 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 		w.cookie(rw, linkCookie, "", 0)
 		if found.Kind == link.Login {
 			result["next"] = "/"
-			if err := w.startSession(rw, r, found.Device); err != nil {
+			if err := w.startSession(rw, r, found.Space, found.Device); err != nil {
 				apiFail(rw, err)
 				return
 			}
@@ -531,23 +534,16 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	answer(rw, http.StatusOK, result)
 }
 
-func (w *server) setup(rw http.ResponseWriter, r *http.Request) {
-	if w.session(r) != 0 {
-		// Logged in already: the code has nothing to add, what is left is pairing a phone.
-		http.Redirect(rw, r, "/settings/pair", http.StatusSeeOther)
-		return
+// enter logs in with a link from the command line of the server.
+func (w *server) enter(rw http.ResponseWriter, r *http.Request) {
+	space, err := w.store.UseCode(r.Context(), r.FormValue("code"))
+	if err == nil {
+		err = w.startSession(rw, r, space.ID, 0)
 	}
-	w.showSetup(rw, r, http.StatusOK)
-}
-
-func (w *server) showSetup(rw http.ResponseWriter, r *http.Request, status int) {
-	phones, err := w.store.Devices(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
-	w.show(rw, r, status, "setup", page{Title: "Set up", Path: "~", Data: map[string]bool{
-		"Wrong": status != http.StatusOK,
-		"Phone": len(phones) > 0, // without one, the login page only leads back here
-	}})
+	slog.Info("login link used", "space", space.ID)
+	http.Redirect(rw, r, "/settings", http.StatusSeeOther)
 }

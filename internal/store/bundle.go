@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/run"
@@ -24,29 +25,45 @@ type Imported struct {
 	Units   bool // the way numbers are written changed too
 }
 
-// Import adds the runs of an export of the app or of this server, or a single run. Who picks a file wants what is in
-// it, so runs that were deleted here come back. Demo runs are left out.
-func (s *Store) Import(ctx context.Context, from io.Reader) (Imported, error) {
-	var done Imported
+// Bundle is an export of the app or of this server that was read, or a single run.
+type Bundle struct {
+	Schema string            `json:"schema"`
+	Units  json.RawMessage   `json:"units"`
+	Runs   []json.RawMessage `json:"runs"`
+}
+
+// ReadBundle reads a file without storing anything.
+func ReadBundle(from io.Reader) (*Bundle, error) {
 	data, err := io.ReadAll(from)
 	if err != nil {
-		return done, err
+		return nil, err
 	}
-	var file struct {
-		Schema string            `json:"schema"`
-		Units  json.RawMessage   `json:"units"`
-		Runs   []json.RawMessage `json:"runs"`
-	}
+	var file Bundle
 	if json.Unmarshal(data, &file) != nil {
-		return done, ErrNotPacer
+		return nil, ErrNotPacer
 	}
 	switch file.Schema {
 	case exportSchema:
 	case run.Schema:
 		file.Runs = []json.RawMessage{data}
 	default:
-		return done, ErrNotPacer
+		return nil, ErrNotPacer
 	}
+	return &file, nil
+}
+
+// HasRuns tells whether there is a run in it that can be read.
+func (b *Bundle) HasRuns() bool {
+	return slices.ContainsFunc(b.Runs, func(raw json.RawMessage) bool {
+		doc, err := run.Parse(raw)
+		return err == nil && !doc.Demo
+	})
+}
+
+// Import adds the runs of a file. Who picks a file wants what is in it, so runs that were deleted here come back. Demo
+// runs are left out.
+func (s *Space) Import(ctx context.Context, file *Bundle) (Imported, error) {
+	var done Imported
 	for _, raw := range file.Runs {
 		doc, err := run.Parse(raw)
 		if err != nil {
@@ -62,7 +79,7 @@ func (s *Store) Import(ctx context.Context, from io.Reader) (Imported, error) {
 			done.Known++
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM deleted_runs WHERE id = ?", doc.ID); err != nil {
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM deleted_runs WHERE space = ? AND id = ?", s.ID, doc.ID); err != nil {
 			return done, err
 		}
 		if err := s.SaveRun(ctx, doc, raw); err != nil {
@@ -70,12 +87,13 @@ func (s *Store) Import(ctx context.Context, from io.Reader) (Imported, error) {
 		}
 		done.Added++
 	}
+	var err error
 	done.Units, err = s.importUnits(ctx, file.Units)
 	return done, err
 }
 
 // Export writes all runs in the format of the app, which can import it too.
-func (s *Store) Export(ctx context.Context, to io.Writer, version string) error {
+func (s *Space) Export(ctx context.Context, to io.Writer, version string) error {
 	rows, err := s.Runs(ctx)
 	if err != nil {
 		return err
@@ -110,8 +128,8 @@ func (s *Store) Export(ctx context.Context, to io.Writer, version string) error 
 	return err
 }
 
-func (s *Store) has(ctx context.Context, id string) (bool, error) {
+func (s *Space) has(ctx context.Context, id string) (bool, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM runs WHERE id = ?", id).Scan(&n)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM runs WHERE space = ? AND id = ?", s.ID, id).Scan(&n)
 	return n > 0, err
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -101,20 +102,38 @@ func (s *site) form(fields ...string) ([]byte, string) {
 	return body.Bytes(), form.FormDataContentType()
 }
 
-func (s *site) setup(c *http.Client) {
+// enter logs a browser in to a new space, with a link from the command line.
+func (s *site) enter(c *http.Client) *store.Space {
 	s.Helper()
-	code, err := s.store.NewSetupCode(s.Context())
+	space, err := s.store.NewSpace(s.Context())
 	if err != nil {
 		s.Fatal(err)
 	}
-	form, kind := s.form("code", strings.ToLower(code), "file", "")
-	post := []string{"Content-Type", kind}
-	if status, _, at := s.do(c, "POST", "/setup", "", form, post...); status != 200 || at != "/settings/pair" {
-		s.Fatalf("setup: %d at %s", status, at)
+	code, err := space.NewCode(s.Context())
+	if err != nil {
+		s.Fatal(err)
 	}
-	if status, _, _ := s.do(s.browser(), "POST", "/setup", "", form, post...); status != 403 {
-		s.Errorf("a setup code used twice: %d", status)
+	if status, _, at := s.do(c, "GET", "/enter?code="+code, "", nil); status != 200 || at != "/settings" {
+		s.Fatalf("enter: %d at %s", status, at)
 	}
+	if status, _, _ := s.do(s.browser(), "GET", "/enter?code="+code, "", nil); status != 404 {
+		s.Errorf("a login link used twice: %d", status)
+	}
+	return space
+}
+
+// phone is the key of a phone in a new space.
+func (s *site) phone() string {
+	s.Helper()
+	space, err := s.store.NewSpace(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	_, key, err := space.AddDevice(s.Context(), "phone")
+	if err != nil {
+		s.Fatal(err)
+	}
+	return key
 }
 
 func (s *site) json(c *http.Client, path, key string, body any) (int, map[string]any) {
@@ -184,8 +203,7 @@ func example(t *testing.T) (id string, raw, packed []byte) {
 func TestFromFirstPhoneToRestore(t *testing.T) {
 	s := start(t)
 	first := s.browser()
-	s.setup(first)
-	key, _ := s.connect(first, "/settings/pair", "")["key"].(string)
+	key, _ := s.connect(first, "/login", "")["key"].(string)
 	if key == "" {
 		t.Fatal("the phone got no key")
 	}
@@ -233,18 +251,135 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 		t.Errorf("upload after deleting: %d", status)
 	}
 
-	// unpairing ends the phone and the browser it logged in, not the first one
+	// disconnecting ends the phone and the browsers it logged in
 	if status, _, _ := s.do(phone, "DELETE", "/api/v1/device", key, nil); status != 204 {
 		t.Errorf("unpair: %d", status)
 	}
 	if status, _, _ := s.do(phone, "GET", "/api/v1/status", key, nil); status != 401 {
 		t.Errorf("status after unpairing: %d", status)
 	}
-	if _, _, at := s.do(second, "GET", "/runs", "", nil); at == "/runs" {
-		t.Error("the browser of a removed phone is still logged in")
+	for _, c := range []*http.Client{first, second} {
+		if _, _, at := s.do(c, "GET", "/runs", "", nil); at == "/runs" {
+			t.Error("the browser of a phone that left is still logged in")
+		}
 	}
-	if _, _, at := s.do(first, "GET", "/runs", "", nil); at != "/runs" {
-		t.Error("the first browser was logged out too")
+
+	// it comes back to the same space, with another key
+	again, _ := s.connect(s.browser(), "/login", key)["key"].(string)
+	if again == "" || again == key {
+		t.Fatal("no new key after coming back")
+	}
+	if _, text, _ := s.do(phone, "GET", "/api/v1/schedules", again, nil); text != `[{"id":"a"}]` {
+		t.Errorf("not back in the same space: %s", text)
+	}
+	if status, _, _ := s.do(phone, "GET", "/api/v1/status", key, nil); status != 401 {
+		t.Errorf("the old key still works: %d", status)
+	}
+}
+
+func TestEveryoneSeesOnlyTheirOwn(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	anna, bo := s.browser(), s.browser()
+	annas, _ := s.connect(anna, "/login", "")["key"].(string)
+	bos, _ := s.connect(bo, "/login", "")["key"].(string)
+	api := &http.Client{}
+	if status, _, _ := s.do(api, "PUT", "/api/v1/runs/"+id, annas, raw); status != 204 {
+		t.Fatalf("upload: %d", status)
+	}
+	s.do(api, "PUT", "/api/v1/schedules", annas, []byte(`[{"id":"a"}]`))
+	s.do(anna, "POST", "/settings/units", "", []byte("distance=imperial"), "Content-Type", "application/x-www-form-urlencoded")
+
+	for _, path := range []string{"/runs/" + id, "/runs/" + id + "/download"} {
+		if status, _, _ := s.do(bo, "GET", path, "", nil); status != 404 {
+			t.Errorf("%s of someone else: %d", path, status)
+		}
+	}
+	if status, _, _ := s.do(bo, "POST", "/runs/"+id+"/delete", "", nil); status != 404 {
+		t.Errorf("deleting the run of someone else: %d", status)
+	}
+	for _, path := range []string{"/", "/runs", "/settings/export"} {
+		if _, text, _ := s.do(bo, "GET", path, "", nil); strings.Contains(text, id) || strings.Contains(text, " mi") {
+			t.Errorf("%s shows something of someone else", path)
+		}
+	}
+	if status, _, _ := s.do(api, "GET", "/api/v1/runs/"+id, bos, nil); status != 404 {
+		t.Errorf("the run of someone else over the API: %d", status)
+	}
+	if _, text, _ := s.do(api, "GET", "/api/v1/runs", bos, nil); strings.Contains(text, id) {
+		t.Error("the list has a run of someone else")
+	}
+	if _, text, _ := s.do(api, "GET", "/api/v1/schedules", bos, nil); text != "[]" {
+		t.Errorf("schedules of someone else: %s", text)
+	}
+
+	// phones and browsers of someone else cannot be removed; ids simply count up from 1
+	for _, path := range []string{"/settings/phones/1/remove", "/settings/browsers/1/remove"} {
+		if status, _, _ := s.do(bo, "POST", path, "", nil); status != 404 {
+			t.Errorf("%s of someone else: %d", path, status)
+		}
+	}
+
+	// the same run in two spaces is two runs
+	if status, _, _ := s.do(api, "PUT", "/api/v1/runs/"+id, bos, raw); status != 204 {
+		t.Errorf("the same run in another space: %d", status)
+	}
+	s.do(bo, "POST", "/runs/"+id+"/delete", "", nil)
+	if status, _, _ := s.do(anna, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("deleted by someone else: %d", status)
+	}
+
+	// a second phone, paired from the settings, does share everything
+	second, _ := s.connect(anna, "/settings/pair", "")["key"].(string)
+	if _, text, _ := s.do(api, "GET", "/api/v1/runs", second, nil); !strings.Contains(text, id) {
+		t.Error("a second phone does not see the runs")
+	}
+}
+
+func TestRemovingYourOnlyPhoneKeepsYouIn(t *testing.T) {
+	s := start(t)
+	here, there := s.browser(), s.browser()
+	key, _ := s.connect(here, "/login", "")["key"].(string)
+	s.connect(there, "/login", key)
+	s.do(here, "POST", "/settings/phones/1/remove", "", nil)
+	if _, _, at := s.do(here, "GET", "/runs", "", nil); at != "/runs" {
+		t.Error("removing the phone locked the browser out")
+	}
+	if _, _, at := s.do(there, "GET", "/runs", "", nil); at == "/runs" {
+		t.Error("another browser of the removed phone is still in")
+	}
+	// removed on the website is for good: that key does not bring anyone back
+	s.connect(s.browser(), "/login", key)
+	if spaces, _ := s.store.Spaces(t.Context()); len(spaces) != 2 {
+		t.Errorf("a removed phone came back: %+v", spaces)
+	}
+}
+
+func TestClosedForNewcomers(t *testing.T) {
+	s := start(t)
+	handler, links, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Closed: true}, s.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	s.url, s.links = server.URL, links
+	c := s.browser()
+	if key, _ := s.connect(c, "/login", "")["key"].(string); key == "" {
+		t.Fatal("the first phone has to get in")
+	}
+	started := links.Start(link.Login, 0, "")
+	status, got := s.json(&http.Client{}, "/api/v1/link/scan", "", map[string]string{"token": started.Token})
+	if status != 403 || got["error"] != "not_paired" {
+		t.Errorf("a newcomer: %d %v", status, got)
+	}
+	_, raw, _ := example(t)
+	body, kind := s.form("file", string(raw))
+	if _, _, at := s.do(s.browser(), "POST", "/restore", "", body, "Content-Type", kind); at != "/login" {
+		t.Errorf("a newcomer with a file ends at %s", at)
+	}
+	if key, _ := s.connect(c, "/settings/pair", "")["key"].(string); key == "" {
+		t.Error("a second phone of the same person has to work")
 	}
 }
 
@@ -253,7 +388,7 @@ func TestStrangersGetNothing(t *testing.T) {
 	id, raw, _ := example(t)
 	c := s.browser()
 	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/settings", "/settings/pair", "/settings/export"} {
-		if _, _, at := s.do(c, "GET", path, "", nil); at != "/setup" {
+		if _, _, at := s.do(c, "GET", path, "", nil); at != "/login" {
 			t.Errorf("%s ends at %s", path, at)
 		}
 	}
@@ -271,10 +406,7 @@ func TestStrangersGetNothing(t *testing.T) {
 
 func TestBadUploads(t *testing.T) {
 	s := start(t)
-	_, key, err := s.store.AddDevice(t.Context(), "phone")
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := s.phone()
 	id, raw, packed := example(t)
 	other := "00000000-0000-0000-0000-000000000000"
 	for name, c := range map[string]struct {
@@ -315,14 +447,10 @@ func bomb(t *testing.T) []byte {
 
 func TestUnits(t *testing.T) {
 	s := start(t)
-	_, key, err := s.store.AddDevice(t.Context(), "phone")
-	if err != nil {
-		t.Fatal(err)
-	}
 	id, raw, _ := example(t)
-	s.do(&http.Client{}, "PUT", "/api/v1/runs/"+id, key, raw)
 	c := s.browser()
-	s.setup(c)
+	key, _ := s.connect(c, "/login", "")["key"].(string)
+	s.do(&http.Client{}, "PUT", "/api/v1/runs/"+id, key, raw)
 	for form, want := range map[string][]string{
 		"distance=metric&speed=pace&clock=24":    {" km", "/km"},
 		"distance=imperial&speed=pace&clock=12":  {" mi", "/mi", " PM"},
@@ -350,7 +478,7 @@ func TestUnits(t *testing.T) {
 func TestFilesWithoutAPhone(t *testing.T) {
 	s := start(t)
 	c := s.browser()
-	s.setup(c)
+	s.enter(c)
 	id, raw, _ := example(t)
 	send := func(content []byte) (int, string) {
 		body, kind := s.form("file", string(content))
@@ -379,52 +507,25 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	}
 }
 
-func TestBackFromTheSetupPage(t *testing.T) {
-	s := start(t)
-	back := func() bool {
-		_, text, _ := s.do(s.browser(), "GET", "/setup", "", nil)
-		return strings.Contains(text, `href="/login"`)
-	}
-	if back() {
-		t.Error("without a phone there is nothing to go back to")
-	}
-	if _, _, err := s.store.AddDevice(t.Context(), "Phone"); err != nil {
-		t.Fatal(err)
-	}
-	if !back() {
-		t.Error("no way back to the QR code")
-	}
-	c := s.browser()
-	s.setup(c)
-	if _, _, at := s.do(c, "GET", "/setup", "", nil); at != "/settings/pair" {
-		t.Errorf("someone who is logged in ends at %s", at)
-	}
-}
-
-func TestRestoreFromTheLoginPage(t *testing.T) {
+func TestStartFromAFile(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)
-	stranger := s.browser()
-	body, kind := s.form("code", "AAAA-AAAA-AAAA-AAAA", "file", string(raw))
-	if status, _, _ := s.do(stranger, "POST", "/setup", "", body, "Content-Type", kind); status != 403 {
-		t.Errorf("a wrong code: %d", status)
+	send := func(content string) (*http.Client, string, string) {
+		c := s.browser()
+		body, kind := s.form("file", content)
+		_, text, at := s.do(c, "POST", "/restore", "", body, "Content-Type", kind)
+		return c, text, at
 	}
-	// The file in front of the code: must not get in either.
-	body, kind = s.form("file", string(raw), "code", "AAAA-AAAA-AAAA-AAAA")
-	if status, _, _ := s.do(stranger, "POST", "/setup", "", body, "Content-Type", kind); status != 403 {
-		t.Errorf("no code first: %d", status)
+	for _, bad := range []string{"{}", `{"schema":"pacer.export/v1","runs":[]}`, `{"schema":"pacer.export/v1","runs":[{}]}`} {
+		if _, text, at := send(bad); at != "/login" || !strings.Contains(text, "not a Pacer export") {
+			t.Errorf("%q ends at %s", bad, at)
+		}
 	}
-	if runs, _ := s.store.Runs(t.Context()); len(runs) != 0 {
-		t.Fatal("a file without the code was taken in")
+	if spaces, _ := s.store.Spaces(t.Context()); len(spaces) != 0 {
+		t.Fatal("a file without runs made a space")
 	}
-	code, err := s.store.NewSetupCode(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := s.browser()
-	body, kind = s.form("code", code, "file", string(raw))
-	_, text, at := s.do(c, "POST", "/setup", "", body, "Content-Type", kind)
-	if !strings.HasPrefix(at, "/settings") || !strings.Contains(text, "Runs: 1 imported.") {
+	c, text, at := send(string(raw))
+	if at != "/settings" || !strings.Contains(text, "Runs: 1 imported.") {
 		t.Errorf("restoring ended at %s", at)
 	}
 	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
@@ -432,11 +533,24 @@ func TestRestoreFromTheLoginPage(t *testing.T) {
 	}
 }
 
+func TestLimitedNewcomers(t *testing.T) {
+	s := start(t)
+	var err error
+	for range 100 {
+		if _, err = s.store.NewSpace(t.Context()); err != nil {
+			break
+		}
+	}
+	if !errors.Is(err, store.ErrBusy) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestUnitsTravelWithTheFile(t *testing.T) {
 	s := start(t)
 	c := s.browser()
-	s.setup(c)
-	if err := s.store.SaveUnits(t.Context(), store.Units{F: true}); err != nil {
+	space := s.enter(c)
+	if err := space.SaveUnits(t.Context(), store.Units{F: true}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(content string) string {
@@ -446,23 +560,23 @@ func TestUnitsTravelWithTheFile(t *testing.T) {
 	}
 	// As the app writes it: without a temperature, so that one stays.
 	text := send(`{"schema":"pacer.export/v1","units":{"imperial":true,"speed":true,"h12":false},"runs":[]}`)
-	if got, _ := s.store.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
 		t.Errorf("after an export of the app: %+v", got)
 	}
 	if !strings.Contains(text, "The units are now as in the file.") {
 		t.Error("the change is not mentioned")
 	}
 	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
-	if err := s.store.SaveUnits(t.Context(), store.Units{}); err != nil {
+	if err := space.SaveUnits(t.Context(), store.Units{}); err != nil {
 		t.Fatal(err)
 	}
 	send(`{"schema":"pacer.export/v1","runs":[]}`)
 	send(`{"schema":"pacer.export/v1","units":"odd","runs":[]}`)
-	if got, _ := s.store.Units(t.Context()); got != (store.Units{}) {
+	if got, _ := space.Units(t.Context()); got != (store.Units{}) {
 		t.Errorf("files without units changed them: %+v", got)
 	}
 	send(export)
-	if got, _ := s.store.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
 		t.Errorf("after an export of the server: %+v", got)
 	}
 }

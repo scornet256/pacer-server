@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -26,8 +28,10 @@ var version = "dev"
 const usage = `usage: pacer-server [command]
 
   serve              run the website and the API (default)
-  setup-code         print a new one-time code to log in with, for when no phone is paired or it is lost
-  import <file>      add the runs of a Pacer export
+  spaces             list the spaces: every person that uses this server has one
+  login-link [space] print a link that logs in once, for who lost the phone
+  import <file> [space]
+                     add the runs of a Pacer export
   health             exit 0 when the server on this machine answers
   version            print the version
 
@@ -35,6 +39,7 @@ environment:
   PACER_LISTEN       address to listen on (:8080)
   PACER_URL          address people and phones use, such as https://pacer.example.com (http://localhost:8080)
   PACER_DATA         folder for the database (./data)
+  PACER_NEWCOMERS    off: phones that are new here do not get a space of their own
   PACER_WEATHER      off: do not look up the weather of runs at open-meteo.com
   TZ                 time zone for dates (Europe/Amsterdam)
 `
@@ -56,19 +61,15 @@ func command(args []string) error {
 	switch name {
 	case "serve":
 		return serve(ctx)
-	case "setup-code":
-		return withStore(func(s *store.Store) error {
-			code, err := s.NewSetupCode(ctx)
-			if err == nil {
-				fmt.Printf("%s\n\nOpen %s/setup and enter it there. It works once.\n", code, env("PACER_URL", "http://localhost:8080"))
-			}
-			return err
-		})
+	case "spaces":
+		return withStore(func(s *store.Store) error { return listSpaces(ctx, s) })
+	case "login-link":
+		return withStore(func(s *store.Store) error { return loginLink(ctx, s, args[1:]) })
 	case "import":
-		if len(args) != 2 {
-			return errors.New("import needs one file")
+		if len(args) < 2 {
+			return errors.New("import needs a file")
 		}
-		return withStore(func(s *store.Store) error { return importFile(ctx, s, args[1]) })
+		return withStore(func(s *store.Store) error { return importFile(ctx, s, args[1], args[2:]) })
 	case "health":
 		return health(ctx)
 	case "version":
@@ -105,18 +106,7 @@ func serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		devices, err := s.Devices(ctx)
-		if err != nil {
-			return err
-		}
 		base := env("PACER_URL", "http://localhost:8080")
-		if len(devices) == 0 {
-			code, err := s.NewSetupCode(ctx)
-			if err != nil {
-				return err
-			}
-			slog.Info("no phone is paired yet, log in with this one-time code", "code", code, "at", base+"/setup")
-		}
 		wake := make(chan struct{}, 1)
 		added := func() {
 			select {
@@ -131,7 +121,8 @@ func serve(ctx context.Context) error {
 		if env("PACER_WEATHER", "on") != "off" {
 			work.Go(func() { weather.New().Keep(background, s, wake) })
 		}
-		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version, Added: added}, s)
+		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version, Added: added,
+			Closed: env("PACER_NEWCOMERS", "on") == "off"}, s)
 		if err != nil {
 			return err
 		}
@@ -157,13 +148,67 @@ func serve(ctx context.Context) error {
 	})
 }
 
-func importFile(ctx context.Context, s *store.Store, name string) error {
+func listSpaces(ctx context.Context, s *store.Store) error {
+	spaces, err := s.Spaces(ctx)
+	for _, x := range spaces {
+		fmt.Printf("%d: %d runs, phones: %s\n", x.ID, x.Runs, cmp.Or(x.Phones, "none"))
+	}
+	return err
+}
+
+// pick finds the space that was named, or the only one there is.
+func pick(ctx context.Context, s *store.Store, args []string) (*store.Space, error) {
+	spaces, err := s.Spaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(args) == 0 && len(spaces) == 1 {
+		return s.Space(spaces[0].ID), nil
+	}
+	for _, x := range spaces {
+		if len(args) == 1 && args[0] == strconv.FormatInt(x.ID, 10) {
+			return s.Space(x.ID), nil
+		}
+	}
+	return nil, errors.New("name a space by its number, see: pacer-server spaces")
+}
+
+func loginLink(ctx context.Context, s *store.Store, args []string) error {
+	space, err := pick(ctx, s, args)
+	if err != nil {
+		return err
+	}
+	code, err := space.NewCode(ctx)
+	if err == nil {
+		fmt.Printf("%s/enter?code=%s\n\nIt works once, for a day.\n", env("PACER_URL", "http://localhost:8080"), code)
+	}
+	return err
+}
+
+func importFile(ctx context.Context, s *store.Store, name string, args []string) error {
 	file, err := os.Open(name) //nolint:gosec // the file the user named
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	done, err := s.Import(ctx, file)
+	bundle, err := store.ReadBundle(file)
+	if err != nil {
+		return err
+	}
+	spaces, err := s.Spaces(ctx)
+	if err != nil {
+		return err
+	}
+	var space *store.Space
+	if len(spaces) == 0 && len(args) == 0 {
+		space, err = s.NewSpace(ctx)
+	} else {
+		space, err = pick(ctx, s, args)
+	}
+	if err != nil {
+		return err
+	}
+	done, err := space.Import(ctx, bundle)
 	if err != nil {
 		return err
 	}

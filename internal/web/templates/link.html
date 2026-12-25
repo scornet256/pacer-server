@@ -11,13 +11,19 @@
     <div>
       <h1 class="show-title">{{ if eq .Data.Kind "pair" }}Pair a phone{{ else }}Log in with your phone{{ end }}</h1>
       <ol class="steps">
-        <li class="is-on" data-step="waiting">Open Pacer, go to <strong>Settings</strong>, then <strong>Backup and sync</strong>, and tap <strong>{{ if eq .Data.Kind "pair" }}Scan the QR code{{ else }}Log in a browser{{ end }}</strong>.</li>
+        <li class="is-on" data-step="waiting">Open Pacer, go to <strong>Settings</strong>, then <strong>Backup and sync</strong>, and tap {{ if eq .Data.Kind "pair" }}<strong>Scan the QR code</strong>{{ else }}<strong>Log in a browser</strong>{{ if .Data.Newcomers }}, or <strong>Scan the QR code</strong> the first time{{ end }}{{ end }}.</li>
         <li data-step="scanned">Type the 6 digits that appear here into the app.</li>
         <li data-step="done">{{ if eq .Data.Kind "pair" }}Your runs start to sync.{{ else }}This browser is logged in.{{ end }}</li>
       </ol>
       <p class="link-app"><a class="button is-primary" href="{{ .Data.App }}">open Pacer on this phone</a></p>
       <p class="link-left"><span class="hc"></span></p>
-      {{ if eq .Data.Kind "login" }}<p class="link-help">No phone at hand? <a href="/setup">Use a setup code</a>, also to restore a backup.</p>{{ end }}
+      {{ if eq .Data.Kind "pair" }}<p class="link-help">This phone joins your runs. Someone else's phone? Let them scan the code of the login page, for a place of their own.</p>
+      {{ else if .Data.Newcomers }}<p class="link-help">New here? Your phone gets a place of its own, that only you see.</p>
+      <form class="link-file" method="post" action="/restore" enctype="multipart/form-data" data-instant>
+        <label>{{ icon "restore" }}<span>No phone at hand? <strong>Start from a backup file</strong></span><input type="file" name="file" accept=".json,application/json" required></label>
+        <noscript><button class="button">send</button></noscript>
+      </form>{{ end }}
+      {{ with .Data.Message }}<p class="k-red" role="alert">{{ . }}</p>{{ end }}
     </div>
   </div>
 </section>

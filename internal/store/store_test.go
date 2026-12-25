@@ -1,0 +1,77 @@
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+)
+
+// A database from before there were spaces keeps everything, in the first space.
+func TestFromBeforeSpaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pacer.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{migrations[0], migrations[1], `
+INSERT INTO runs VALUES ('a', 1, '', '', 1000, 900, 60, 50, 0, '', 1, x'00'), ('b', 2, '', '', 500, 500, 60, 50, 0, '', 1, x'00');
+INSERT INTO weather VALUES ('b', '{"tempC":4}');
+INSERT INTO deleted_runs VALUES ('c', 1);
+INSERT INTO devices VALUES (4, 'Edge', '` + hash("key") + `', 1, 1);
+INSERT INTO sessions VALUES (5, '` + hash("cookie") + `', 'Firefox', 4, 1, 9e15);
+INSERT INTO settings VALUES ('units', CAST('{"imperial":true}' AS BLOB), 1), ('setup-code', x'00', 1);
+PRAGMA user_version = 2;`} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time there is nothing left to do
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		device, err := s.DeviceByToken(ctx, "key")
+		if err != nil || device.ID != 4 || device.Space != 1 || device.Away {
+			t.Errorf("phone: %+v, %v", device, err)
+		}
+		if x, err := s.SessionByToken(ctx, "cookie"); err != nil || x.ID != 5 || x.Space != 1 {
+			t.Errorf("browser: %+v, %v", x, err)
+		}
+		space := s.Space(1)
+		if rows, err := space.Runs(ctx); err != nil || len(rows) != 2 || rows[0].ID != "b" || rows[1].DistanceM != 1000 {
+			t.Errorf("runs: %+v, %v", rows, err)
+		}
+		if w, err := space.Weather(ctx, "b"); err != nil || w == nil || w.TempC != 4 {
+			t.Errorf("weather: %+v, %v", w, err)
+		}
+		if todo, err := s.WithoutWeather(ctx); err != nil || len(todo) != 1 {
+			t.Errorf("without weather: %v, %v", todo, err)
+		}
+		if u, err := space.Units(ctx); err != nil || !u.Imperial {
+			t.Errorf("units: %+v, %v", u, err)
+		}
+		var kept int
+		if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM deleted_runs WHERE space = 1 AND id = 'c')
+			+ (SELECT count(*) FROM settings) + (SELECT count(*) FROM pragma_foreign_key_check)`).Scan(&kept); err != nil || kept != 2 {
+			t.Errorf("the rest: %d, %v", kept, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestNoSpaceInAnEmptyDatabase(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "pacer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if spaces, err := s.Spaces(t.Context()); err != nil || len(spaces) != 0 {
+		t.Errorf("got %+v, %v", spaces, err)
+	}
+}

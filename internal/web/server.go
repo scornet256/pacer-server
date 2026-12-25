@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/link"
@@ -33,6 +34,7 @@ type Config struct {
 	Zone    *time.Location
 	Version string
 	Added   func() // called when runs came in
+	Closed  bool   // no space for phones that are new here
 }
 
 type server struct {
@@ -43,6 +45,8 @@ type server struct {
 	store  *store.Store
 	links  *link.Links
 	pages  map[string]*template.Template
+
+	restoring sync.Mutex // one file from a stranger at a time
 }
 
 // New builds the handler for everything.
@@ -80,8 +84,8 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	})
 
 	mux.HandleFunc("GET /login", w.login)
-	mux.HandleFunc("GET /setup", w.setup)
-	mux.HandleFunc("POST /setup", w.useSetupCode)
+	mux.HandleFunc("POST /restore", w.restore)
+	mux.HandleFunc("GET /enter", w.enter)
 	mux.HandleFunc("GET /link", w.linkOpened)
 	mux.HandleFunc("GET /link/status", w.linkStatus)
 
@@ -165,28 +169,41 @@ type sessionKey struct{}
 // user lets only browsers that are logged in through; the others go to the login page.
 func (w *server) user(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if id := w.session(r); id != 0 {
-			next(rw, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
+		if found := w.session(r); found.ID != 0 {
+			next(rw, r.WithContext(context.WithValue(r.Context(), sessionKey{}, found)))
 			return
 		}
 		http.Redirect(rw, r, "/login", http.StatusSeeOther)
 	})
 }
 
-func (w *server) session(r *http.Request) int64 {
+// session looks up the login of a browser; its ID is 0 when there is none.
+func (w *server) session(r *http.Request) store.Session {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return 0
+		return store.Session{}
 	}
-	id, err := w.store.SessionByToken(r.Context(), cookie.Value)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		slog.Error("looking up a login failed", "error", err)
+	found, err := w.store.SessionByToken(r.Context(), cookie.Value)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			slog.Error("looking up a login failed", "error", err)
+		}
+		return store.Session{}
 	}
-	return id
+	return found
 }
 
-func (w *server) startSession(rw http.ResponseWriter, r *http.Request, device int64) error {
-	token, err := w.store.AddSession(r.Context(), browser(r.UserAgent()), device)
+// login of this request, on the pages behind user; elsewhere its ID is 0.
+func login(r *http.Request) store.Session {
+	found, _ := r.Context().Value(sessionKey{}).(store.Session)
+	return found
+}
+
+// space of the browser that is logged in.
+func (w *server) space(r *http.Request) *store.Space { return w.store.Space(login(r).Space) }
+
+func (w *server) startSession(rw http.ResponseWriter, r *http.Request, space, device int64) error {
+	token, err := w.store.Space(space).AddSession(r.Context(), browser(r.UserAgent()), device)
 	if err != nil {
 		return err
 	}

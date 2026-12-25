@@ -1,11 +1,6 @@
 package web
 
-import (
-	"context"
-	"html/template"
-)
-
-type removal func(context.Context, int64) error
+import "html/template"
 
 // The line icons of simoncor.net, plus a few in the same style.
 var icons = map[string]string{

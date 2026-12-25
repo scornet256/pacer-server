@@ -29,9 +29,9 @@ type Weather struct {
 
 // Store keeps the weather with the runs.
 type Store interface {
-	WithoutWeather(ctx context.Context) ([]string, error)
-	Document(ctx context.Context, id string) ([]byte, error)
-	SetWeather(ctx context.Context, id string, w *Weather) error
+	WithoutWeather(ctx context.Context) ([]int64, error)
+	DocumentOf(ctx context.Context, n int64) ([]byte, error)
+	SetWeather(ctx context.Context, n int64, w *Weather) error
 }
 
 // Client asks Open-Meteo.
@@ -119,20 +119,20 @@ func (c *Client) Keep(ctx context.Context, s Store, wake <-chan struct{}) {
 }
 
 func (c *Client) fill(ctx context.Context, s Store) error {
-	ids, err := s.WithoutWeather(ctx)
+	runs, err := s.WithoutWeather(ctx)
 	if err != nil {
 		return err
 	}
 	var missing error
-	for _, id := range ids {
-		raw, err := s.Document(ctx, id)
+	for _, n := range runs {
+		raw, err := s.DocumentOf(ctx, n)
 		if err != nil {
 			return err
 		}
 		d, err := run.Parse(raw)
 		if err != nil || len(d.Track.T) == 0 {
 			// Nowhere to look it up for: remember that.
-			if err := s.SetWeather(ctx, id, nil); err != nil {
+			if err := s.SetWeather(ctx, n, nil); err != nil {
 				return err
 			}
 			continue
@@ -145,7 +145,7 @@ func (c *Client) fill(ctx context.Context, s Store) error {
 		} else if err != nil {
 			return err
 		}
-		if err := s.SetWeather(ctx, id, w); err != nil {
+		if err := s.SetWeather(ctx, n, w); err != nil {
 			return err
 		}
 	}

@@ -222,26 +222,12 @@ i.is-stand { background: var(--overlay1); }
 .link-help { margin: 4px 0 0; color: var(--subtext0); }
 .prose pre { padding: 12px 16px; overflow-x: auto; background: var(--crust); border-radius: 6px; }
 .prose pre code { padding: 0; color: var(--text); background: none; }
-.setup { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-.setup input:not([type="file"]) {
-  flex: 1 1 260px;
-  min-width: 0;
-  height: 44px;
-  padding: 0 14px;
-  font-family: var(--mono);
-  font-size: 16px;
-  text-transform: uppercase;
-  color: var(--text);
-  background: var(--crust);
-  border: 1px solid var(--surface1);
-  border-radius: 6px;
-}
-.setup .button { min-height: 44px; }
-.setup-file { position: relative; display: flex; align-items: center; gap: 8px; flex-basis: 100%; color: var(--subtext0); cursor: pointer; }
-.setup-file strong { font-weight: 500; color: var(--primary); }
-.setup-file:hover strong { text-decoration: underline; }
-.setup-file input { position: absolute; opacity: 0; width: 1px; }
-.setup-file:focus-within { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 6px; }
+.link-file { margin-top: 14px; }
+.link-file label { position: relative; display: flex; align-items: center; gap: 8px; color: var(--subtext0); cursor: pointer; }
+.link-file strong { font-weight: 500; color: var(--primary); }
+.link-file label:hover strong { text-decoration: underline; }
+.link-file input { position: absolute; opacity: 0; width: 1px; }
+.link-file label:focus-within { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 6px; }
 
 /* ---------- sizes ---------- */
 

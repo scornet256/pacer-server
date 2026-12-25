@@ -109,11 +109,20 @@
   // a chosen file is sent right away
   document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
 
-  // a chosen file is shown by its name
-  document.querySelectorAll("[data-file-name]").forEach((name) => {
-    const input = name.closest("label").querySelector("input");
-    input.addEventListener("change", () => { name.textContent = input.files[0]?.name || "choose a file"; });
-  });
+  // just paired: show the runs once the phone has sent them
+  if (document.querySelector("[data-wait-runs]")) {
+    let tries = 60;
+    const look = async () => {
+      try {
+        if ((await (await fetch("/", { cache: "no-store" })).text()).includes('class="gitlog')) {
+          setTimeout(() => location.reload(), 2000); // the first one is in, the others follow quickly
+          return;
+        }
+      } catch (e) { /* offline for a moment */ }
+      if (--tries > 0) setTimeout(look, 3000);
+    };
+    setTimeout(look, 1500);
+  }
 
   // the QR code was scanned with the camera: hand it on to the app
   const open = document.querySelector("[data-open-app]");

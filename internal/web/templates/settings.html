@@ -29,9 +29,9 @@
   <h2 class="show-title">Phones</h2>
   <ul class="things">
     {{ range .Data.Phones }}
-    <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired {{ date "2 January 2006" .Created }} · last seen {{ ago .Seen }}</small></div>
-      <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="Unpair {{ .Name }}? It stops syncing, and browsers it logged in are logged out. Runs stay on the server."><button class="button is-danger">unpair</button></form></li>
-    {{ else }}<li class="empty">No phone is paired yet.</li>{{ end }}
+    <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired {{ date "2 January 2006" .Created }} · {{ if .Away }}disconnected, can come back by scanning{{ else }}last seen {{ ago .Seen }}{{ end }}</small></div>
+      <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="{{ if .Away }}Forget {{ .Name }}? It cannot come back to these runs on its own then.{{ else }}Unpair {{ .Name }}? It stops syncing, and other browsers it logged in are logged out. Runs stay on the server.{{ end }}"><button class="button is-danger">{{ if .Away }}forget{{ else }}unpair{{ end }}</button></form></li>
+    {{ else }}<li class="empty">No phone is paired. Pair one before you log out: without a phone there is no way back in.</li>{{ end }}
   </ul>
   <a class="button is-primary" href="/settings/pair">pair a phone</a>
 </section>

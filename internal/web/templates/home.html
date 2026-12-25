@@ -60,7 +60,7 @@
   </ol>
   <p class="more"><a href="/runs">all runs →</a></p>
   {{ else }}
-  <div class="output prose"><p>No runs yet. <a href="/settings/pair">Pair a phone</a>, and they show up here after the first sync.</p></div>
+  <div class="output prose">{{ if .Data.Paired }}<p data-wait-runs>No runs yet. Your phone sends the ones it has now, and new ones after each run. They show up here by themselves.</p>{{ else }}<p>No runs yet. <a href="/settings/pair">Pair a phone</a>, and they show up here after the first sync.</p>{{ end }}</div>
   {{ end }}
 </section>
 {{ end }}

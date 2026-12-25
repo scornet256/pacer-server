@@ -6,7 +6,9 @@ import (
 	"time"
 )
 
-func phone(id int64) func(Kind) (int64, error) { return func(Kind) (int64, error) { return id, nil } }
+func phone(id int64) func(Link) (int64, int64, error) {
+	return func(Link) (int64, int64, error) { return 3, id, nil }
+}
 
 func wrong(code string) string {
 	if code == "000000" {
@@ -17,15 +19,15 @@ func wrong(code string) string {
 
 func TestPairing(t *testing.T) {
 	l := New()
-	started := l.Start(Pair, "Firefox")
+	started := l.Start(Pair, 3, "Firefox")
 	if polled, ok := l.Poll(started.Browser); !ok || polled.State != Waiting || polled.Code != "" {
 		t.Fatal("the browser should be waiting, without a code")
 	}
-	ticket, _, err := l.Scan(started.Token, 0)
+	ticket, _, err := l.Scan(started.Token, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrGone) {
+	if _, _, err := l.Scan(started.Token, 0, false); !errors.Is(err, ErrGone) {
 		t.Error("a QR code works only once")
 	}
 	polled, _ := l.Poll(started.Browser)
@@ -38,7 +40,7 @@ func TestPairing(t *testing.T) {
 	if err := l.Confirm(ticket, polled.Code, 0, phone(7)); err != nil {
 		t.Fatal(err)
 	}
-	if done, _ := l.Poll(started.Browser); done.State != Done || done.Device != 7 {
+	if done, _ := l.Poll(started.Browser); done.State != Done || done.Device != 7 || done.Space != 3 {
 		t.Error("the browser should hear about it")
 	}
 	if _, ok := l.Poll(started.Browser); ok {
@@ -51,11 +53,15 @@ func TestPairing(t *testing.T) {
 
 func TestLoginNeedsTheSamePairedPhone(t *testing.T) {
 	l := New()
-	started := l.Start(Login, "Firefox")
-	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrNotPaired) {
+	started := l.Start(Login, 0, "Firefox")
+	if _, _, err := l.Scan(started.Token, 0, false); !errors.Is(err, ErrNotPaired) {
 		t.Errorf("unpaired phone: got %v", err)
 	}
-	ticket, _, err := l.Scan(started.Token, 7)
+	welcome := l.Start(Login, 0, "Firefox")
+	if _, _, err := l.Scan(welcome.Token, 0, true); err != nil {
+		t.Errorf("a newcomer: got %v", err)
+	}
+	ticket, _, err := l.Scan(started.Token, 7, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +76,8 @@ func TestLoginNeedsTheSamePairedPhone(t *testing.T) {
 
 func TestFiveTries(t *testing.T) {
 	l := New()
-	started := l.Start(Pair, "Firefox")
-	ticket, _, _ := l.Scan(started.Token, 0)
+	started := l.Start(Pair, 3, "Firefox")
+	ticket, _, _ := l.Scan(started.Token, 0, false)
 	polled, _ := l.Poll(started.Browser)
 	for range maxTries {
 		_ = l.Confirm(ticket, wrong(polled.Code), 0, phone(7))
@@ -85,9 +91,9 @@ func TestExpires(t *testing.T) {
 	l := New()
 	now := time.Now()
 	l.now = func() time.Time { return now }
-	started := l.Start(Pair, "Firefox")
+	started := l.Start(Pair, 3, "Firefox")
 	now = now.Add(TTL)
-	if _, _, err := l.Scan(started.Token, 0); !errors.Is(err, ErrGone) {
+	if _, _, err := l.Scan(started.Token, 0, false); !errors.Is(err, ErrGone) {
 		t.Errorf("got %v", err)
 	}
 	if _, ok := l.Poll(started.Browser); ok {
@@ -97,7 +103,7 @@ func TestExpires(t *testing.T) {
 
 func TestEmptyKeysFindNothing(t *testing.T) {
 	l := New()
-	l.Start(Pair, "Firefox")
+	l.Start(Pair, 3, "Firefox")
 	if err := l.Confirm("", "", 0, phone(1)); !errors.Is(err, ErrGone) {
 		t.Errorf("got %v", err)
 	}

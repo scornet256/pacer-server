@@ -19,7 +19,7 @@ type units struct {
 }
 
 func (w *server) units(r *http.Request) units {
-	u, err := w.store.Units(r.Context())
+	u, err := w.space(r).Units(r.Context())
 	if err != nil {
 		slog.Error("reading the units failed", "error", err)
 	}
@@ -28,7 +28,7 @@ func (w *server) units(r *http.Request) units {
 
 func (w *server) saveUnits(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxSmall)
-	err := w.store.SaveUnits(r.Context(), store.Units{
+	err := w.space(r).SaveUnits(r.Context(), store.Units{
 		Imperial: r.FormValue("distance") == "imperial",
 		Speed:    r.FormValue("speed") == "speed",
 		H12:      r.FormValue("clock") == "12",

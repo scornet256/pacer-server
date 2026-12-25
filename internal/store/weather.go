@@ -9,15 +9,20 @@ import (
 	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
-// WithoutWeather lists the runs whose weather was not looked up yet, newest first.
-func (s *Store) WithoutWeather(ctx context.Context) ([]string, error) {
+// WithoutWeather lists the runs of all spaces whose weather was not looked up yet, newest first.
+func (s *Store) WithoutWeather(ctx context.Context) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id FROM runs WHERE NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.id) ORDER BY start DESC")
-	return collect(rows, err, func(id *string) []any { return []any{id} })
+		"SELECT n FROM runs WHERE NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.n) ORDER BY start DESC")
+	return collect(rows, err, func(n *int64) []any { return []any{n} })
+}
+
+// DocumentOf is the document of a run from WithoutWeather.
+func (s *Store) DocumentOf(ctx context.Context, n int64) ([]byte, error) {
+	return document(s.db.QueryRowContext(ctx, "SELECT document FROM runs WHERE n = ?", n))
 }
 
 // SetWeather keeps the weather of a run; nil when there is none to be had.
-func (s *Store) SetWeather(ctx context.Context, id string, w *weather.Weather) error {
+func (s *Store) SetWeather(ctx context.Context, n int64, w *weather.Weather) error {
 	var text sql.NullString
 	if w != nil {
 		raw, err := json.Marshal(w)
@@ -28,14 +33,15 @@ func (s *Store) SetWeather(ctx context.Context, id string, w *weather.Weather) e
 	}
 	// The run may have been deleted in the meantime.
 	_, err := s.db.ExecContext(ctx,
-		"INSERT OR REPLACE INTO weather (run, weather) SELECT id, ? FROM runs WHERE id = ?", text, id)
+		"INSERT OR REPLACE INTO weather (run, weather) SELECT n, ? FROM runs WHERE n = ?", text, n)
 	return err
 }
 
 // Weather of a run; nil when it is not known.
-func (s *Store) Weather(ctx context.Context, id string) (*weather.Weather, error) {
+func (s *Space) Weather(ctx context.Context, id string) (*weather.Weather, error) {
 	var text sql.NullString
-	err := s.db.QueryRowContext(ctx, "SELECT weather FROM weather WHERE run = ?", id).Scan(&text)
+	err := s.db.QueryRowContext(ctx,
+		"SELECT weather FROM weather JOIN runs ON n = run WHERE space = ? AND id = ?", s.ID, id).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !text.Valid {
 		return nil, nil //nolint:nilnil // not knowing the weather is no error
 	} else if err != nil {

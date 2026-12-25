@@ -17,7 +17,7 @@ type Units struct {
 }
 
 // Units reads the choices.
-func (s *Store) Units(ctx context.Context) (Units, error) {
+func (s *Space) Units(ctx context.Context) (Units, error) {
 	var u Units
 	raw, err := s.Setting(ctx, unitsKey)
 	if errors.Is(err, ErrNotFound) {
@@ -29,7 +29,7 @@ func (s *Store) Units(ctx context.Context) (Units, error) {
 }
 
 // SaveUnits keeps the choices.
-func (s *Store) SaveUnits(ctx context.Context, u Units) error {
+func (s *Space) SaveUnits(ctx context.Context, u Units) error {
 	raw, err := json.Marshal(u)
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func (s *Store) SaveUnits(ctx context.Context, u Units) error {
 }
 
 // importUnits takes over the choices in a file. What it does not mention stays as it is: the app has no temperature.
-func (s *Store) importUnits(ctx context.Context, raw json.RawMessage) (changed bool, err error) {
+func (s *Space) importUnits(ctx context.Context, raw json.RawMessage) (changed bool, err error) {
 	if len(raw) == 0 {
 		return false, nil
 	}

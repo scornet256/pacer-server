@@ -1,5 +1,6 @@
 // Package link connects a phone and a browser: the browser shows a QR code, the phone scans it, only then the browser
-// shows a 6-digit code, and typing that in the app completes it. Pairing a phone and logging in both work this way.
+// shows a 6-digit code, and typing that in the app completes it. Adding a phone to a space and logging in both work this
+// way. A phone that is new here and scans the code of a login gets a space of its own.
 package link
 
 import (
@@ -17,8 +18,8 @@ type Kind string
 
 // The kinds of link.
 const (
-	Pair  Kind = "pair"  // the browser is logged in and adds a phone
-	Login Kind = "login" // a paired phone logs a browser in
+	Pair  Kind = "pair"  // the browser is logged in and adds a phone to its space
+	Login Kind = "login" // a phone logs a browser in
 )
 
 // State is how far a link is.
@@ -53,6 +54,7 @@ type Link struct {
 	Agent   string // the browser, for the phone to show
 	State   State
 	Code    string // for the user to type, once scanned
+	Space   int64  // that the browser is logged in to, or gets logged in to
 	Device  int64  // the phone that completed it
 	Expires time.Time
 
@@ -72,7 +74,7 @@ type Links struct {
 func New() *Links { return &Links{now: time.Now} }
 
 // Start opens a link for a browser.
-func (l *Links) Start(kind Kind, agent string) Link {
+func (l *Links) Start(kind Kind, space int64, agent string) Link {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
@@ -80,14 +82,15 @@ func (l *Links) Start(kind Kind, agent string) Link {
 		l.open = l.open[1:]
 	}
 	link := &Link{
-		Kind: kind, Token: rand.Text(), Browser: rand.Text(), Agent: agent, State: Waiting, Expires: l.now().Add(TTL),
+		Kind: kind, Space: space, Token: rand.Text(), Browser: rand.Text(), Agent: agent, State: Waiting, Expires: l.now().Add(TTL),
 	}
 	l.open = append(l.open, link)
 	return *link
 }
 
-// Scan is the phone reading the QR code; device is 0 when it is not paired. It works once per link.
-func (l *Links) Scan(token string, device int64) (ticket string, link Link, err error) {
+// Scan is the phone reading the QR code; device is 0 when it is new here, which is fine for a login only when
+// newcomers are welcome. It works once per link.
+func (l *Links) Scan(token string, device int64, newcomers bool) (ticket string, link Link, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
@@ -95,7 +98,7 @@ func (l *Links) Scan(token string, device int64) (ticket string, link Link, err 
 	if found == nil || found.State != Waiting {
 		return "", Link{}, ErrGone
 	}
-	if found.Kind == Login && device == 0 {
+	if found.Kind == Login && device == 0 && !newcomers {
 		return "", Link{}, ErrNotPaired
 	}
 	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -109,13 +112,14 @@ func (l *Links) Scan(token string, device int64) (ticket string, link Link, err 
 	return found.ticket, *found, nil
 }
 
-// Confirm checks the typed code. complete runs when it is right and returns the phone; the link is done after that.
-func (l *Links) Confirm(ticket, code string, device int64, complete func(Kind) (int64, error)) error {
+// Confirm checks the typed code. complete runs when it is right and returns the space and the phone; the link is
+// done after that.
+func (l *Links) Confirm(ticket, code string, device int64, complete func(Link) (space, phone int64, err error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
 	found := l.find(func(x *Link) string { return x.ticket }, ticket)
-	if found == nil || found.State != Scanned || found.Kind == Login && found.phone != device {
+	if found == nil || found.State != Scanned || found.phone != device {
 		return ErrGone
 	}
 	if subtle.ConstantTimeCompare([]byte(found.Code), []byte(code)) != 1 {
@@ -126,11 +130,11 @@ func (l *Links) Confirm(ticket, code string, device int64, complete func(Kind) (
 		}
 		return ErrWrongCode
 	}
-	id, err := complete(found.Kind)
+	space, phone, err := complete(*found)
 	if err != nil {
 		return err
 	}
-	found.Device = id
+	found.Space, found.Device = space, phone
 	found.State = Done
 	return nil
 }

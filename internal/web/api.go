@@ -2,6 +2,7 @@ package web
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -47,6 +48,10 @@ func apiFail(rw http.ResponseWriter, err error) {
 		problem(rw, http.StatusForbidden, "wrong_code", err.Error())
 	case errors.Is(err, link.ErrNotPaired):
 		problem(rw, http.StatusForbidden, "not_paired", err.Error())
+	case errors.Is(err, store.ErrFull):
+		problem(rw, http.StatusRequestEntityTooLarge, "full", err.Error())
+	case errors.Is(err, store.ErrBusy):
+		problem(rw, http.StatusTooManyRequests, "busy", err.Error())
 	case errors.As(err, &tooLarge):
 		problem(rw, http.StatusRequestEntityTooLarge, "too_large", "that is too large")
 	default:
@@ -55,32 +60,39 @@ func apiFail(rw http.ResponseWriter, err error) {
 	}
 }
 
-// deviceID is the phone behind the key in the request, 0 when there is none.
-func (w *server) deviceID(r *http.Request) (int64, error) {
+// device is the phone behind the key in the request; its ID is 0 when there is none.
+func (w *server) device(r *http.Request) (store.Device, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		return 0, nil
+		return store.Device{}, nil
 	}
-	id, err := w.store.DeviceByToken(r.Context(), token)
+	found, err := w.store.DeviceByToken(r.Context(), token)
 	if errors.Is(err, store.ErrNotFound) {
-		return 0, nil
+		return store.Device{}, nil
 	}
-	return id, err
+	return found, err
 }
 
-// phone lets only paired phones through.
-func (w *server) phone(next func(http.ResponseWriter, *http.Request, int64)) http.Handler {
+// phone lets only paired phones through, to their own space.
+func (w *server) phone(next func(http.ResponseWriter, *http.Request, phone)) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		id, err := w.deviceID(r)
+		found, err := w.device(r)
 		switch {
 		case err != nil:
 			apiFail(rw, err)
-		case id == 0:
+		case found.ID == 0 || found.Away:
 			problem(rw, http.StatusUnauthorized, "unpaired", "this phone is not paired with this server")
 		default:
-			next(rw, r, id)
+			next(rw, r, phone{w.store.Space(found.Space), found.ID})
 		}
 	})
+}
+
+// phone is a paired phone with its space.
+type phone struct {
+	*store.Space
+
+	device int64
 }
 
 func small[T any](rw http.ResponseWriter, r *http.Request) (value T, ok bool) {
@@ -98,18 +110,27 @@ func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	device, err := w.deviceID(r)
+	device, err := w.device(r)
 	if err != nil {
 		apiFail(rw, err)
 		return
 	}
-	ticket, found, err := w.links.Scan(body.Token, device)
+	newcomers, err := w.newcomers(r.Context())
 	if err != nil {
 		apiFail(rw, err)
 		return
+	}
+	ticket, found, err := w.links.Scan(body.Token, device.ID, newcomers)
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	kind := found.Kind
+	if device.ID == 0 || device.Away {
+		kind = link.Pair // the phone needs a key first; the browser is logged in along with it
 	}
 	answer(rw, http.StatusOK, map[string]any{
-		"ticket": ticket, "kind": found.Kind, "browser": found.Agent, "server": w.host,
+		"ticket": ticket, "kind": kind, "browser": found.Agent, "server": w.host,
 		"expiresInS": int(time.Until(found.Expires).Seconds()),
 	})
 }
@@ -123,23 +144,32 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	device, err := w.deviceID(r)
+	device, err := w.device(r)
 	if err != nil {
 		apiFail(rw, err)
 		return
 	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 {
+		name = "Phone"
+	}
 	key := ""
-	err = w.links.Confirm(body.Ticket, body.Code, device, func(kind link.Kind) (int64, error) {
-		if kind == link.Login {
-			return device, nil
+	err = w.links.Confirm(body.Ticket, body.Code, device.ID, func(l link.Link) (space, id int64, err error) {
+		switch {
+		case l.Kind == link.Pair:
+			id, key, err = w.store.Space(l.Space).AddDevice(r.Context(), name)
+			return l.Space, id, err
+		case device.ID == 0:
+			own, err := w.store.NewSpace(r.Context())
+			if err != nil {
+				return 0, 0, err
+			}
+			id, key, err = own.AddDevice(r.Context(), name)
+			return own.ID, id, err
+		case device.Away:
+			key, err = w.store.Space(device.Space).Return(r.Context(), device.ID, name)
 		}
-		name := strings.TrimSpace(body.Name)
-		if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 {
-			name = "Phone"
-		}
-		var id int64
-		id, key, err = w.store.AddDevice(r.Context(), name)
-		return id, err
+		return device.Space, device.ID, err
 	})
 	if err != nil {
 		apiFail(rw, err)
@@ -148,13 +178,22 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 	result := map[string]string{"server": w.host}
 	if key != "" {
 		result["key"] = key
-		slog.Info("phone paired", "name", body.Name)
+		slog.Info("phone paired", "name", name)
 	}
 	answer(rw, http.StatusOK, result)
 }
 
-func (w *server) apiStatus(rw http.ResponseWriter, r *http.Request, _ int64) {
-	rows, err := w.store.Runs(r.Context())
+// newcomers tells whether a phone that is not known here gets a space of its own.
+func (w *server) newcomers(ctx context.Context) (bool, error) {
+	if !w.Closed {
+		return true, nil
+	}
+	spaces, err := w.store.Spaces(ctx)
+	return len(spaces) == 0, err // the first one has to get in somehow
+}
+
+func (w *server) apiStatus(rw http.ResponseWriter, r *http.Request, p phone) {
+	rows, err := p.Runs(r.Context())
 	if err != nil {
 		apiFail(rw, err)
 		return
@@ -162,16 +201,16 @@ func (w *server) apiStatus(rw http.ResponseWriter, r *http.Request, _ int64) {
 	answer(rw, http.StatusOK, map[string]any{"server": w.host, "version": w.Version, "runs": len(rows)})
 }
 
-func (w *server) apiUnpair(rw http.ResponseWriter, r *http.Request, device int64) {
-	if err := w.store.RemoveDevice(r.Context(), device); err != nil {
+func (w *server) apiUnpair(rw http.ResponseWriter, r *http.Request, p phone) {
+	if err := p.Leave(r.Context(), p.device); err != nil {
 		apiFail(rw, err)
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
 }
 
-func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, _ int64) {
-	rows, err := w.store.Runs(r.Context())
+func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, p phone) {
+	rows, err := p.Runs(r.Context())
 	if err != nil {
 		apiFail(rw, err)
 		return
@@ -188,8 +227,8 @@ func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, _ int64) {
 	answer(rw, http.StatusOK, map[string]any{"runs": list})
 }
 
-func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, _ int64) {
-	raw, err := w.store.Document(r.Context(), r.PathValue("id"))
+func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, p phone) {
+	raw, err := p.Document(r.Context(), r.PathValue("id"))
 	if err != nil {
 		apiFail(rw, err)
 		return
@@ -198,7 +237,7 @@ func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, _ int64) {
 	_, _ = rw.Write(raw)
 }
 
-func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, device int64) {
+func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
 	var body io.Reader = http.MaxBytesReader(rw, r.Body, maxRun)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		zip, err := gzip.NewReader(body)
@@ -227,17 +266,17 @@ func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, device int6
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", "the id in the run is not the one in the address")
 		return
 	}
-	if err := w.store.SaveRun(r.Context(), doc, raw); err != nil {
+	if err := p.SaveRun(r.Context(), doc, raw); err != nil {
 		apiFail(rw, err)
 		return
 	}
 	w.added()
-	slog.Info("run received", "run", doc.ID, "device", device)
+	slog.Info("run received", "run", doc.ID, "device", p.device)
 	rw.WriteHeader(http.StatusNoContent)
 }
 
-func (w *server) apiSchedules(rw http.ResponseWriter, r *http.Request, _ int64) {
-	raw, err := w.store.Setting(r.Context(), schedulesKey)
+func (w *server) apiSchedules(rw http.ResponseWriter, r *http.Request, p phone) {
+	raw, err := p.Setting(r.Context(), schedulesKey)
 	if errors.Is(err, store.ErrNotFound) {
 		raw = []byte("[]")
 	} else if err != nil {
@@ -248,14 +287,14 @@ func (w *server) apiSchedules(rw http.ResponseWriter, r *http.Request, _ int64) 
 	_, _ = rw.Write(raw)
 }
 
-func (w *server) apiSaveSchedules(rw http.ResponseWriter, r *http.Request, _ int64) {
+func (w *server) apiSaveSchedules(rw http.ResponseWriter, r *http.Request, p phone) {
 	list, ok := small[[]json.RawMessage](rw, r)
 	if !ok {
 		return
 	}
 	raw, err := json.Marshal(list)
 	if err == nil {
-		err = w.store.PutSetting(r.Context(), schedulesKey, raw)
+		err = p.PutSetting(r.Context(), schedulesKey, raw)
 	}
 	if err != nil {
 		apiFail(rw, err)
