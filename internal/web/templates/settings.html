@@ -46,5 +46,13 @@
     {{ end }}
   </ul>
 </section>
+<section class="block t-profile">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">rm <span class="flag">-r</span> ~</span></div>
+  <h2 class="show-title">Your profile</h2>
+  <div class="profile">
+    <p>Deleting your profile removes everything this server has of you: all runs and their weather, the trash, your units, and the phones and browsers on this page. It does <strong>not</strong> delete anything on your phone: the app keeps its own runs, it only stops syncing. Want a copy first? <a href="/settings/export">Export your runs</a>.</p>
+    <form method="post" action="/settings/profile/delete" data-confirm="Delete your profile and {{ if eq .Data.Runs 1 }}the 1 run{{ else }}all {{ .Data.Runs }} runs{{ end }} on this server? This cannot be undone. The runs in the app on your phone stay."><button class="button is-danger">delete my profile</button></form>
+  </div>
+</section>
 {{ end }}
 {{ define "choice" }}<label><input type="radio" name="{{ index . 0 }}" value="{{ index . 1 }}"{{ if index . 3 }} checked{{ end }}><span>{{ index . 2 }}</span></label>{{ end }}

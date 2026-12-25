@@ -10,6 +10,7 @@ var icons = map[string]string{
 	"phone":   `<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>`,
 	"branch":  `<circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="7" r="2"/><path d="M7 7v10M17 9c0 4-10 2-10 6"/>`,
 	"restore": `<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>`,
+	"trash":   `<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>`,
 	"exit":    `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
 	"screen":  `<rect x="3" y="5" width="18" height="12" rx="1.500"/><path d="M9 21h6"/>`,
 }

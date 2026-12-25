@@ -12,7 +12,7 @@ import (
 // WithoutWeather lists the runs of all spaces whose weather was not looked up yet, newest first.
 func (s *Store) WithoutWeather(ctx context.Context) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT n FROM runs WHERE NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.n) ORDER BY start DESC")
+		"SELECT n FROM runs WHERE trashed IS NULL AND NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.n) ORDER BY start DESC")
 	return collect(rows, err, func(n *int64) []any { return []any{n} })
 }
 

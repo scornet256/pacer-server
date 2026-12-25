@@ -60,7 +60,7 @@ func (b *Bundle) HasRuns() bool {
 	})
 }
 
-// Import adds the runs of a file. Who picks a file wants what is in it, so runs that were deleted here come back. Demo
+// Import adds the runs of a file. Who picks a file wants what is in it, so runs that were deleted here, or are in the trash, come back. Demo
 // runs are left out.
 func (s *Space) Import(ctx context.Context, file *Bundle) (Imported, error) {
 	var done Imported
@@ -71,6 +71,12 @@ func (s *Space) Import(ctx context.Context, file *Bundle) (Imported, error) {
 			continue
 		}
 		if doc.Demo {
+			continue
+		}
+		if back, err := s.FromTrash(ctx, doc.ID); err != nil {
+			return done, err
+		} else if back > 0 {
+			done.Added++
 			continue
 		}
 		if known, err := s.has(ctx, doc.ID); err != nil {

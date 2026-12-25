@@ -44,6 +44,13 @@ once.
 *Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
 Without a phone, *start from a backup file* on the login page makes a new space with the runs in it.
 
+## Deleting
+
+Deleted runs go to the trash first, one or many at a time. They can be put back from there for 30 days; after that, or
+with *empty trash*, they are gone. For the phone a run in the trash is deleted already: it keeps its copy, and does not
+send it again. *Delete my profile*, in *settings*, removes everything the server has of someone at once. Nothing here
+ever deletes a run on a phone.
+
 ## API
 
 The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own space. Runs are

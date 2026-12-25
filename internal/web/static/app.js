@@ -40,26 +40,73 @@
   sync();
 
   // ask before anything that can't be undone
-  document.querySelectorAll("form[data-confirm]").forEach((form) => form.addEventListener("submit", (e) => {
-    if (form.dataset.sure) return;
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    const question = e.submitter?.dataset.confirm || form.dataset.confirm;
+    if (!question || form.dataset.sure) return;
     e.preventDefault();
     const dialog = document.createElement("dialog");
     dialog.className = "confirm";
     const text = document.createElement("p");
-    text.textContent = form.dataset.confirm;
+    text.textContent = question;
     const no = Object.assign(document.createElement("button"), { className: "button", textContent: "cancel" });
     const yes = Object.assign(document.createElement("button"), {
-      className: "button is-danger", textContent: form.querySelector("button").textContent,
+      className: "button is-danger", textContent: e.submitter?.textContent || "yes",
     });
     no.addEventListener("click", () => dialog.close());
-    yes.addEventListener("click", () => { form.dataset.sure = "1"; form.submit(); });
+    yes.addEventListener("click", () => { form.dataset.sure = "1"; form.requestSubmit(e.submitter); });
     dialog.addEventListener("close", () => dialog.remove());
     const row = document.createElement("div");
     row.append(no, yes);
     dialog.append(text, row);
     document.body.append(dialog);
     dialog.showModal();
-  }));
+  });
+
+  // ticking runs: on the runs page after "select", in the trash always
+  const picker = document.querySelector("[data-picker]");
+  const boxes = picker ? [...picker.querySelectorAll('input[name="run"]')] : [];
+  if (boxes.length) {
+    const start = document.querySelector("[data-pick]");
+    const all = picker.querySelector("[data-pick-all]");
+    const update = () => {
+      const count = boxes.filter((b) => b.checked).length;
+      all.checked = count === boxes.length;
+      all.indeterminate = count > 0 && count < boxes.length;
+      picker.querySelector("[data-pick-count]").textContent = count ? `${count} selected` : "";
+      picker.querySelectorAll("[data-pick-go]").forEach((b) => { b.disabled = count === 0; });
+    };
+    const setPicking = (on) => {
+      picker.classList.toggle("is-picking", on);
+      start.setAttribute("aria-pressed", on);
+      if (!on) boxes.forEach((b) => { b.checked = false; });
+      update();
+    };
+    picker.addEventListener("change", (e) => {
+      if (e.target === all) boxes.forEach((b) => { b.checked = all.checked; });
+      update();
+    });
+    if (start) {
+      start.hidden = false;
+      start.addEventListener("click", () => setPicking(!picker.classList.contains("is-picking")));
+      picker.querySelector("[data-pick-off]").addEventListener("click", () => { setPicking(false); start.focus(); });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && picker.classList.contains("is-picking")) setPicking(false);
+      });
+      // while selecting, a run is ticked instead of opened
+      picker.addEventListener("click", (e) => {
+        const row = e.target.closest("a.run-row");
+        if (!row || !picker.classList.contains("is-picking") || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        const box = row.parentElement.querySelector("input");
+        box.checked = !box.checked;
+        update();
+      });
+    }
+    // coming back with the back button can bring old ticks along
+    addEventListener("pageshow", () => (start ? setPicking(false) : update()));
+    update();
+  }
 
   // as many of the latest runs as fit beside the other tiles; on a phone the stylesheet keeps the first six
   const log = document.querySelector(".t-log .gitlog");

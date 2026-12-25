@@ -52,7 +52,13 @@ func (w *server) parse() error {
 		"ago":       func(t time.Time) string { return ago(time.Since(t)) },
 		"icon":      icon,
 		"marathons": marathons,
-		"list":      func(items ...any) []any { return items },
+		"plural": func(n int, word string) string {
+			if n == 1 {
+				return "1 " + word
+			}
+			return strconv.Itoa(n) + " " + word + "s"
+		},
+		"list": func(items ...any) []any { return items },
 		"thousands": func(n int) string {
 			if n < 1000 {
 				return strconv.Itoa(n)
@@ -268,6 +274,11 @@ func (w *server) runs(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
+	trash, err := w.space(r).Trash(r.Context())
+	if err != nil {
+		w.fail(rw, r, err)
+		return
+	}
 	var months []*month
 	for _, row := range rows {
 		name := row.Start.In(w.Zone).Format("January 2006")
@@ -279,7 +290,7 @@ func (w *server) runs(rw http.ResponseWriter, r *http.Request) {
 		last.Rows = append(last.Rows, row)
 	}
 	w.show(rw, r, http.StatusOK, "runs", page{Title: "Runs", Path: "~/runs", Tab: "runs", Data: map[string]any{
-		"Months": months, "Count": len(rows),
+		"Months": months, "Trash": len(trash), "Moved": number(r, "trashed"),
 	}})
 }
 
@@ -393,14 +404,6 @@ func (w *server) download(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write(raw)
 }
 
-func (w *server) deleteRun(rw http.ResponseWriter, r *http.Request) {
-	if err := w.space(r).DeleteRun(r.Context(), r.PathValue("id")); err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	http.Redirect(rw, r, "/runs", http.StatusSeeOther)
-}
-
 // ---------- settings ----------
 
 func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
@@ -414,8 +417,13 @@ func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
+	runs, err := w.space(r).Runs(r.Context())
+	if err != nil {
+		w.fail(rw, r, err)
+		return
+	}
 	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
-		"Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
+		"Runs": len(runs), "Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
 	}})
 }
 
@@ -490,7 +498,7 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 		return
 	}
 	p.Data = map[string]any{
-		"Newcomers": newcomers, "Message": importMessage(r.FormValue("import")),
+		"Newcomers": newcomers, "Gone": r.FormValue("profile") == "deleted", "Message": importMessage(r.FormValue("import")),
 		"Kind": string(kind), "Squares": squares.String(),
 		"App":  template.URL("pacer:" + address), //nolint:gosec // our own address
 		"Size": code.Size + 8, "Seconds": int(link.TTL.Seconds()),

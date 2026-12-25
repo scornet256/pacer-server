@@ -1,0 +1,36 @@
+{{ define "main" }}
+<section class="block">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls <span class="flag">-lt</span></span></div>
+  <div class="runs-head">
+    <h1 class="show-title">Trash</h1>
+    <div><a class="button" href="/runs">← runs</a>
+    {{ if .Data.Rows }}<form method="post" action="/runs/trash/empty" data-confirm="Delete everything in the trash for good? That is {{ plural (len .Data.Rows) "run" }}. The copies on your phone stay."><button class="button is-danger">empty trash</button></form>{{ end }}</div>
+  </div>
+  {{ if .Data.Restored }}<p class="files-done" role="status">{{ plural .Data.Restored "run" }} put back.</p>{{ end }}
+  {{ if .Data.Deleted }}<p class="files-done" role="status">{{ plural .Data.Deleted "run" }} deleted for good.</p>{{ end }}
+  <p class="files-hint">Runs stay here for 30 days, then they are deleted from this server. The copies on your phone always stay.</p>
+  {{ if .Data.Rows }}
+  <form class="picker is-picking" method="post" action="/runs/trash/restore" data-picker>
+  <div class="run-list">
+    {{ range .Data.Rows }}
+    <label class="run-item"><input type="checkbox" name="run" value="{{ .ID }}">
+    <span class="run-row" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
+      {{ template "shape" .Outline }}
+      <span class="run-date">{{ date "Mon 2 Jan" .Start }}<small>{{ $.U.Time .Start }}</small></span>
+      <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}</span>
+      <span class="run-time">{{ clock .DurationS }}</span>
+      <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
+      <span class="run-left">{{ plural .DaysLeft "day" }} left</span>
+    </span></label>
+    {{ end }}
+  </div>
+  <div class="picker-bar">
+    <label><input type="checkbox" data-pick-all>select all</label>
+    <span data-pick-count role="status"></span>
+    <button class="button is-danger" formaction="/runs/trash/delete" data-pick-go data-confirm="Delete the selected runs for good? The copies on your phone stay.">delete for good</button>
+    <button class="button is-primary" data-pick-go>put back</button>
+  </div>
+  </form>
+  {{ else }}<div class="output prose"><p>The trash is empty.</p></div>{{ end }}
+</section>
+{{ end }}

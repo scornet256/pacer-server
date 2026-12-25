@@ -118,6 +118,7 @@ func serve(ctx context.Context) error {
 		background, cancel := context.WithCancel(ctx)
 		var work sync.WaitGroup
 		defer func() { cancel(); work.Wait() }()
+		work.Go(func() { emptyTrash(background, s) })
 		if env("PACER_WEATHER", "on") != "off" {
 			work.Go(func() { weather.New().Keep(background, s, wake) })
 		}
@@ -146,6 +147,24 @@ func serve(ctx context.Context) error {
 			return server.Shutdown(stopping)
 		}
 	})
+}
+
+// emptyTrash deletes what is in the trash long enough, every hour until ctx ends.
+func emptyTrash(ctx context.Context, s *store.Store) {
+	hourly := time.NewTicker(time.Hour)
+	defer hourly.Stop()
+	for {
+		if n, err := s.EraseOld(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("emptying the trash failed", "error", err)
+		} else if n > 0 {
+			slog.Info("old trash deleted", "runs", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-hourly.C:
+		}
+	}
 }
 
 func listSpaces(ctx context.Context, s *store.Store) error {

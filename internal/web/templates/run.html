@@ -57,7 +57,7 @@
   </section>
   <section class="block actions">
     <a class="button" href="/runs/{{ $r.ID }}/download">download JSON</a>
-    <form method="post" action="/runs/{{ $r.ID }}/delete" data-confirm="Delete this run from the server? The copy on your phone stays."><button class="button is-danger">delete</button></form>
+    <form method="post" action="/runs/trash"><input type="hidden" name="run" value="{{ $r.ID }}"><button class="button is-danger">move to trash</button></form>
   </section>
 </div>
 <script type="application/json" id="run-data">{{ .Data.Chart }}</script>

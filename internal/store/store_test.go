@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // A database from before there were spaces keeps everything, in the first space.
@@ -73,5 +74,41 @@ func TestNoSpaceInAnEmptyDatabase(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	if spaces, err := s.Spaces(t.Context()); err != nil || len(spaces) != 0 {
 		t.Errorf("got %+v, %v", spaces, err)
+	}
+}
+
+func TestTrashIsKeptThirtyDays(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "pacer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx, day := t.Context(), 24*time.Hour
+	space, err := s.NewSpace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for id, trashed := range map[string]any{
+		"kept": nil, "fresh": now.Add(-29 * day).UnixMilli(), "old": now.Add(-30*day - time.Minute).UnixMilli(),
+	} {
+		if _, err := s.db.Exec(`INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m, duration_s,
+			moving_s, breaks, outline, uploaded, document, trashed) VALUES (?, ?, 1, '', '', 1, 1, 1, 1, 0, '', 1, x'00', ?)`,
+			space.ID, id, trashed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.EraseOld(ctx); err != nil || n != 1 {
+		t.Errorf("erased %d, %v", n, err)
+	}
+	if trash, err := space.Trash(ctx); err != nil || len(trash) != 1 || trash[0].ID != "fresh" || trash[0].DaysLeft() != 1 {
+		t.Errorf("trash: %+v, %v", trash, err)
+	}
+	if runs, err := space.Runs(ctx); err != nil || len(runs) != 1 || runs[0].ID != "kept" {
+		t.Errorf("runs: %+v, %v", runs, err)
+	}
+	var remembered string
+	if err := s.db.QueryRow("SELECT id FROM deleted_runs").Scan(&remembered); err != nil || remembered != "old" {
+		t.Errorf("remembered %q, %v", remembered, err)
 	}
 }

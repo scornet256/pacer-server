@@ -123,6 +123,9 @@ DROP TABLE old_sessions;
 DROP TABLE old_devices;
 DROP TABLE old_settings;
 CREATE INDEX runs_start ON runs (space, start);
+`, `
+-- when it went to the trash, NULL for a run that is not in there
+ALTER TABLE runs ADD COLUMN trashed INTEGER;
 `}
 
 // Store is the database.
@@ -131,7 +134,7 @@ type Store struct{ db *sql.DB }
 // Open opens or creates the database file.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", "file:"+path+
-		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate")
+		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=secure_delete(1)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +207,8 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var gone int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM deleted_runs WHERE space = ? AND id = ?", s.ID, d.ID).Scan(&gone); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM deleted_runs WHERE space = ?1 AND id = ?2)
+			+ (SELECT count(*) FROM runs WHERE space = ?1 AND id = ?2 AND trashed IS NOT NULL)`, s.ID, d.ID).Scan(&gone); err != nil {
 			return err
 		}
 		if gone > 0 {
@@ -230,10 +234,10 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 	})
 }
 
-// Runs lists all runs, newest first.
+// Runs lists all runs that are not in the trash, newest first.
 func (s *Space) Runs(ctx context.Context) ([]Row, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, start, name, schedule, distance_m, run_distance_m, duration_s,
-		moving_s, breaks, outline FROM runs WHERE space = ? ORDER BY start DESC`, s.ID)
+		moving_s, breaks, outline FROM runs WHERE space = ? AND trashed IS NULL ORDER BY start DESC`, s.ID)
 	return collect(rows, err, func(r *Row) []any {
 		return []any{
 			&r.ID, millis{&r.Start}, &r.Name, &r.Schedule, &r.DistanceM, &r.RunDistanceM, &r.DurationS,
@@ -245,13 +249,14 @@ func (s *Space) Runs(ctx context.Context) ([]Row, error) {
 // DistanceM adds up the distance of all runs.
 func (s *Space) DistanceM(ctx context.Context) (float64, error) {
 	var sum float64
-	err := s.db.QueryRowContext(ctx, "SELECT total(distance_m) FROM runs WHERE space = ?", s.ID).Scan(&sum)
+	err := s.db.QueryRowContext(ctx, "SELECT total(distance_m) FROM runs WHERE space = ? AND trashed IS NULL", s.ID).Scan(&sum)
 	return sum, err
 }
 
 // Document gives a run back exactly as it was sent.
 func (s *Space) Document(ctx context.Context, id string) ([]byte, error) {
-	return document(s.db.QueryRowContext(ctx, "SELECT document FROM runs WHERE space = ? AND id = ?", s.ID, id))
+	return document(s.db.QueryRowContext(ctx,
+		"SELECT document FROM runs WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
 }
 
 func document(row *sql.Row) ([]byte, error) {
@@ -267,17 +272,6 @@ func document(row *sql.Row) ([]byte, error) {
 		return nil, err
 	}
 	return io.ReadAll(zip)
-}
-
-// DeleteRun removes a run and remembers that, so a phone that still has it does not bring it back.
-func (s *Space) DeleteRun(ctx context.Context, id string) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := changed(tx.ExecContext(ctx, "DELETE FROM runs WHERE space = ? AND id = ?", s.ID, id)); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO deleted_runs VALUES (?, ?, ?)", s.ID, id, time.Now().UnixMilli())
-		return err
-	})
 }
 
 // Space is what belongs to one person: runs, phones, browsers and settings.
@@ -324,7 +318,7 @@ type Overview struct {
 func (s *Store) Spaces(ctx context.Context) ([]Overview, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,
 		coalesce((SELECT group_concat(name, ', ') FROM devices WHERE space = spaces.id), ''),
-		(SELECT count(*) FROM runs WHERE space = spaces.id) FROM spaces ORDER BY id`)
+		(SELECT count(*) FROM runs WHERE space = spaces.id AND trashed IS NULL) FROM spaces ORDER BY id`)
 	return collect(rows, err, func(o *Overview) []any { return []any{&o.ID, &o.Phones, &o.Runs} })
 }
 

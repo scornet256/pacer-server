@@ -9,6 +9,7 @@
       <div class="link-over" hidden><p>This code has expired.</p><a class="button is-primary" href="">new code</a></div>
     </div>
     <div>
+      {{ if .Data.Gone }}<p class="files-done" role="status">Your profile is deleted from this server. The runs on your phone are still there.</p>{{ end }}
       <h1 class="show-title">{{ if eq .Data.Kind "pair" }}Pair a phone{{ else }}Log in with your phone{{ end }}</h1>
       <ol class="steps">
         <li class="is-on" data-step="waiting">Open Pacer, go to <strong>Settings</strong>, then <strong>Backup and sync</strong>, and tap {{ if eq .Data.Kind "pair" }}<strong>Scan the QR code</strong>{{ else }}<strong>Log in a browser</strong>{{ if .Data.Newcomers }}, or <strong>Scan the QR code</strong> the first time{{ end }}{{ end }}.</li>

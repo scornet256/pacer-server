@@ -1,11 +1,18 @@
 {{ define "main" }}
 <section class="block">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls <span class="flag">-l --group-by=month</span></span></div>
-  <h1 class="show-title">Runs</h1>
+  <div class="runs-head">
+    <h1 class="show-title">Runs</h1>
+    <div>{{ if .Data.Months }}<button class="button" type="button" data-pick aria-pressed="false" hidden>select</button>{{ end }}
+    <a class="button" href="/runs/trash">{{ icon "trash" }}trash{{ if .Data.Trash }} <small>{{ .Data.Trash }}</small>{{ end }}</a></div>
+  </div>
+  {{ if .Data.Moved }}<p class="files-done" role="status">{{ plural .Data.Moved "run" }} moved to the <a href="/runs/trash">trash</a>.</p>{{ end }}
+  <form class="picker" method="post" action="/runs/trash" data-picker>
   {{ range .Data.Months }}
   <h2 class="month"><span>{{ .Name }}</span><small>{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ $.U.Distance .DistanceM }} {{ $.U.Unit }} · {{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</small></h2>
   <div class="run-list">
     {{ range .Rows }}
+    <div class="run-item"><input type="checkbox" name="run" value="{{ .ID }}" aria-label="{{ date "Monday 2 January" .Start }}, {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
     <a class="run-row" href="/runs/{{ .ID }}" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
       {{ template "shape" .Outline }}
       <span class="run-date">{{ date "Mon 2 Jan" .Start }}<small>{{ $.U.Time .Start }}</small></span>
@@ -14,11 +21,18 @@
       <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
       <span class="run-plan">{{ if .Schedule }}{{ .Schedule }}{{ else }}free run{{ end }}</span>
       <span class="run-breaks">{{ if .Breaks }}{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}{{ end }}</span>
-    </a>
+    </a></div>
     {{ end }}
   </div>
   {{ else }}
   <div class="output prose"><p>total 0. Runs show up here once your phone has sent them.</p></div>
   {{ end }}
+  <div class="picker-bar">
+    <label><input type="checkbox" data-pick-all>select all</label>
+    <span data-pick-count role="status"></span>
+    <button class="button" type="button" data-pick-off>cancel</button>
+    <button class="button is-danger" data-pick-go>move to trash</button>
+  </div>
+  </form>
 </section>
 {{ end }}

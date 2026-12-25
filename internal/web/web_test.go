@@ -122,6 +122,21 @@ func (s *site) enter(c *http.Client) *store.Space {
 	return space
 }
 
+// post sends a form without files.
+func (s *site) post(c *http.Client, path string, fields ...string) (int, string, string) {
+	s.Helper()
+	form := url.Values{}
+	for i := 0; i < len(fields); i += 2 {
+		form.Add(fields[i], fields[i+1])
+	}
+	return s.do(c, "POST", path, "", []byte(form.Encode()), "Content-Type", "application/x-www-form-urlencoded")
+}
+
+func (s *site) trash(c *http.Client, id string) (int, string, string) {
+	s.Helper()
+	return s.post(c, "/runs/trash", "run", id)
+}
+
 // phone is the key of a phone in a new space.
 func (s *site) phone() string {
 	s.Helper()
@@ -244,7 +259,7 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 	}
 
 	// a run deleted on the website stays deleted
-	if status, _, at := s.do(second, "POST", "/runs/"+id+"/delete", "", nil); status != 200 || at != "/runs" {
+	if status, _, at := s.trash(second, id); status != 200 || at != "/runs" {
 		t.Errorf("delete: %d at %s", status, at)
 	}
 	if status, _, _ := s.do(phone, "PUT", "/api/v1/runs/"+id, key, raw); status != 410 {
@@ -295,8 +310,13 @@ func TestEveryoneSeesOnlyTheirOwn(t *testing.T) {
 			t.Errorf("%s of someone else: %d", path, status)
 		}
 	}
-	if status, _, _ := s.do(bo, "POST", "/runs/"+id+"/delete", "", nil); status != 404 {
-		t.Errorf("deleting the run of someone else: %d", status)
+	for _, path := range []string{"", "/restore", "/delete"} {
+		if _, _, at := s.post(bo, "/runs/trash"+path, "run", id); !strings.HasPrefix(at, "/runs") {
+			t.Errorf("%s ends at %s", path, at)
+		}
+	}
+	if status, _, _ := s.do(anna, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("someone else could throw a run away: %d", status)
 	}
 	for _, path := range []string{"/", "/runs", "/settings/export"} {
 		if _, text, _ := s.do(bo, "GET", path, "", nil); strings.Contains(text, id) || strings.Contains(text, " mi") {
@@ -324,7 +344,7 @@ func TestEveryoneSeesOnlyTheirOwn(t *testing.T) {
 	if status, _, _ := s.do(api, "PUT", "/api/v1/runs/"+id, bos, raw); status != 204 {
 		t.Errorf("the same run in another space: %d", status)
 	}
-	s.do(bo, "POST", "/runs/"+id+"/delete", "", nil)
+	s.trash(bo, id)
 	if status, _, _ := s.do(anna, "GET", "/runs/"+id, "", nil); status != 200 {
 		t.Errorf("deleted by someone else: %d", status)
 	}
@@ -495,7 +515,7 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	if _, text := send([]byte(export)); !strings.Contains(text, "0 imported, 1 already here") {
 		t.Error("a second import should change nothing")
 	}
-	s.do(c, "POST", "/runs/"+id+"/delete", "", nil)
+	s.trash(c, id)
 	if _, text := send([]byte(export)); !strings.Contains(text, "Runs: 1 imported.") {
 		t.Error("an import should bring back a deleted run")
 	}
@@ -543,6 +563,95 @@ func TestLimitedNewcomers(t *testing.T) {
 	}
 	if !errors.Is(err, store.ErrBusy) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestTrash(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	c, api := s.browser(), &http.Client{}
+	key, _ := s.connect(c, "/login", "")["key"].(string)
+	upload := func() int {
+		status, _, _ := s.do(api, "PUT", "/api/v1/runs/"+id, key, raw)
+		return status
+	}
+	upload()
+	if _, text, at := s.trash(c, id); at != "/runs" || !strings.Contains(text, "1 run moved to the") {
+		t.Errorf("throwing away ends at %s", at)
+	}
+	// gone everywhere, and the phone does not bring it back
+	for _, path := range []string{"/", "/runs", "/settings/export"} {
+		if _, text, _ := s.do(c, "GET", path, "", nil); strings.Contains(text, id) {
+			t.Errorf("%s still has it", path)
+		}
+	}
+	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 404 {
+		t.Errorf("the page of the run: %d", status)
+	}
+	if _, text, _ := s.do(api, "GET", "/api/v1/runs", key, nil); strings.Contains(text, id) {
+		t.Error("the phone still sees it")
+	}
+	if status := upload(); status != 410 {
+		t.Errorf("uploading a run from the trash: %d", status)
+	}
+	if _, text, _ := s.do(c, "GET", "/runs/trash", "", nil); !strings.Contains(text, id) || !strings.Contains(text, "30 days left") {
+		t.Error("not in the trash")
+	}
+
+	// back again
+	if _, text, _ := s.post(c, "/runs/trash/restore", "run", id); !strings.Contains(text, "1 run put back") {
+		t.Error("not put back")
+	}
+	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("after putting it back: %d", status)
+	}
+
+	// only what is in the trash can be deleted for good
+	s.post(c, "/runs/trash/delete", "run", id)
+	s.post(c, "/runs/trash/empty")
+	if status := upload(); status != 204 {
+		t.Fatalf("a run that was not in the trash is gone: %d", status)
+	}
+
+	// an import takes it out of the trash too
+	s.trash(c, id)
+	body, kind := s.form("file", string(raw))
+	if _, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind); !strings.Contains(text, "Runs: 1 imported.") {
+		t.Error("the import did not bring it back")
+	}
+
+	s.trash(c, id)
+	if _, text, _ := s.post(c, "/runs/trash/empty"); !strings.Contains(text, "1 run deleted for good") || strings.Contains(text, id) {
+		t.Error("the trash is not empty")
+	}
+	if status := upload(); status != 410 {
+		t.Errorf("uploading after emptying the trash: %d", status)
+	}
+}
+
+func TestDeleteProfile(t *testing.T) {
+	s := start(t)
+	id, raw, _ := example(t)
+	c, other, api := s.browser(), s.browser(), &http.Client{}
+	key, _ := s.connect(c, "/login", "")["key"].(string)
+	others, _ := s.connect(other, "/login", "")["key"].(string)
+	for _, k := range []string{key, others} {
+		s.do(api, "PUT", "/api/v1/runs/"+id, k, raw)
+	}
+	if _, text, at := s.post(c, "/settings/profile/delete"); at != "/login" || !strings.Contains(text, "Your profile is deleted") {
+		t.Errorf("ends at %s", at)
+	}
+	if _, _, at := s.do(c, "GET", "/runs", "", nil); at != "/login" {
+		t.Error("the browser is still logged in")
+	}
+	if status, _, _ := s.do(api, "GET", "/api/v1/runs", key, nil); status != 401 {
+		t.Errorf("the key of the phone still works: %d", status)
+	}
+	if status, _, _ := s.do(other, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("someone else lost a run: %d", status)
+	}
+	if spaces, _ := s.store.Spaces(t.Context()); len(spaces) != 1 {
+		t.Errorf("left: %+v", spaces)
 	}
 }
 
