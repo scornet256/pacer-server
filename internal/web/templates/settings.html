@@ -1,7 +1,7 @@
 {{ define "layout" }}tiles-settings{{ end }}
 {{ define "main" }}
 <section class="block t-units">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cat units.conf</span></div>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">localectl set-locale</span></div>
   <h1 class="show-title">Units</h1>
   <form class="choices" method="post" action="/settings/units" data-in-place>
     <fieldset><legend>Distance</legend><div class="choice">{{ template "choice" (list "distance" "metric" "metric" (not .U.Imperial)) }}{{ template "choice" (list "distance" "imperial" "imperial" .U.Imperial) }}</div></fieldset>
@@ -37,7 +37,7 @@
   <a class="button is-primary" href="/settings/pair">pair a phone</a>
 </section>
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">who</span></div>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">users</span></div>
   <h2 class="show-title">Browsers</h2>
   <ul class="things">
     {{ $this := .Data.This }}
