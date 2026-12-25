@@ -26,7 +26,7 @@
   </div>
 </section>
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls phones/</span></div>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">bluetoothctl devices Paired</span></div>
   <h2 class="show-title">Phones</h2>
   <ul class="things">
     {{ range .Data.Phones }}
