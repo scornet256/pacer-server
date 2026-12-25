@@ -265,7 +265,9 @@ i.is-stand { background: var(--overlay1); }
 .link-file label:focus-within { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 6px; }
 
 .profile { display: grid; align-items: center; justify-items: start; gap: 18px 40px; margin-top: 14px; }
-.profile p { max-width: 80ch; margin: 0; color: var(--subtext1); }
+.profile p { margin: 0; text-wrap: balance; color: var(--subtext1); }
+.profile p + p { margin-top: 6px; }
+.profile .files { margin: 0; }
 
 /* ---------- sizes ---------- */
 
@@ -342,4 +344,5 @@ i.is-stand { background: var(--overlay1); }
   .digits { gap: 4px; }
   .things li { flex-wrap: wrap; }
 }
+@media (max-width: 350px) { .odometer { display: none; } }
 @media (forced-colors: active) { .bar-slot i, .splits td i, .dot { forced-color-adjust: none; } }
