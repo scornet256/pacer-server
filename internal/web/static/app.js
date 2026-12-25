@@ -134,7 +134,7 @@
     fit();
   }
 
-  // choices are saved in place, one after the other; the distance in the bar is the only thing here that changes with them
+  // choices are saved in place, one after the other; the distance in the bar and the dates below change with them
   const units = document.querySelector("form[data-in-place]");
   if (units) {
     let saving = Promise.resolve();
@@ -146,6 +146,8 @@
         const page = new DOMParser().parseFromString(await answer.text(), "text/html");
         const total = page.querySelector(".odometer strong");
         if (total) document.querySelector(".odometer strong").textContent = total.textContent;
+        const dates = page.querySelectorAll("[data-date]");
+        document.querySelectorAll("[data-date]").forEach((el, i) => { if (dates[i]) el.textContent = dates[i].textContent; });
       } catch (e) {
         units.submit();
       }

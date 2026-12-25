@@ -24,7 +24,7 @@
   <h2 class="chart-title">Distance per week <small>{{ $.U.Unit }}, by week number</small></h2>
   <div class="bars" role="list">
     {{ range .Data.Weeks }}
-    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ date "2 Jan" .Start }} – {{ date "2 Jan" .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}, from {{ date "2 January" .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
+    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ $.U.Day .Start }} – {{ $.U.Day .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}, from {{ $.U.Day .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
       <div class="bar-slot">{{ if .Label }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)">{{ $.U.Distance .DistanceM }}</span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
       <span class="bar-x">{{ .Number }}</span>
     </div>
@@ -44,7 +44,7 @@
           <div class="commit-head">
             <span class="hash">{{ hash .ID }}</span>
             {{ if eq $i 0 }}<span class="ref ref-head">HEAD → latest</span>{{ end }}
-            <span class="period">{{ date "2 Jan" .Start }}, {{ $.U.Time .Start }}</span>
+            <span class="period">{{ $.U.Day .Start }}, {{ $.U.Time .Start }}</span>
           </div>
           <div class="subject">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }} <span class="in">in</span> {{ clock .DurationS }}</div>
           <div class="stack">

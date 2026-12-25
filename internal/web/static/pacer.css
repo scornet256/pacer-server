@@ -222,6 +222,7 @@ i.is-stand { background: var(--overlay1); }
 .tiles-settings .show-title { font-size: 30px; }
 .choices { display: grid; grid-template-columns: repeat(2, max-content); gap: 16px 40px; margin-top: 18px; }
 .choices fieldset { margin: 0; padding: 0; border: 0; }
+.choices .wide { grid-column: 1 / -1; }
 .choices legend { padding: 0 0 6px; font-size: 14px; color: var(--subtext0); }
 .files { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .files input { position: absolute; opacity: 0; width: 1px; }
@@ -230,7 +231,7 @@ i.is-stand { background: var(--overlay1); }
 .files-done { margin: 12px 0 0; font-weight: 700; color: var(--green); }
 .choice { display: inline-flex; gap: 4px; padding: 4px; background: var(--crust); border-radius: 8px; }
 .choice input { position: absolute; opacity: 0; }
-.choice span { display: block; padding: 5px 16px; font-weight: 500; color: var(--subtext1); border-radius: 6px; cursor: pointer; }
+.choice span { display: block; white-space: nowrap; padding: 5px 16px; font-weight: 500; color: var(--subtext1); border-radius: 6px; cursor: pointer; }
 .choice span:hover { color: var(--text); background: var(--surface0); }
 .choice input:checked + span { color: var(--crust); background: var(--primary); }
 .choice input:focus-visible + span { outline: 2px solid var(--secondary); outline-offset: 2px; }
@@ -343,5 +344,8 @@ i.is-stand { background: var(--overlay1); }
   .digits { gap: 4px; }
   .things li { flex-wrap: wrap; }
 }
-@media (max-width: 350px) { .odometer { display: none; } }
+@media (max-width: 350px) {
+  .odometer { display: none; }
+  .choice span { padding-inline: 8px; }
+}
 @media (forced-colors: active) { .bar-slot i, .splits td i, .dot { forced-color-adjust: none; } }

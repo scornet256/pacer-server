@@ -708,8 +708,8 @@ func TestUnitsTravelWithTheFile(t *testing.T) {
 		return text
 	}
 	// As the app writes it: without a temperature, so that one stays.
-	text := send(`{"schema":"pacer.export/v1","units":{"imperial":true,"speed":true,"h12":false},"runs":[]}`)
-	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+	text := send(`{"schema":"pacer.export/v1","units":{"imperial":true,"speed":true,"h12":false,"date":"month"},"runs":[]}`)
+	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true, Date: store.MonthFirst}) {
 		t.Errorf("after an export of the app: %+v", got)
 	}
 	if !strings.Contains(text, "The units are now as in the file.") {
@@ -721,12 +721,26 @@ func TestUnitsTravelWithTheFile(t *testing.T) {
 	}
 	send(`{"schema":"pacer.export/v1","runs":[]}`)
 	send(`{"schema":"pacer.export/v1","units":"odd","runs":[]}`)
-	if got, _ := space.Units(t.Context()); got != (store.Units{}) {
+	if got, _ := space.Units(t.Context()); got != (store.Units{Date: store.DayFirst}) {
 		t.Errorf("files without units changed them: %+v", got)
 	}
 	send(export)
-	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true}) {
+	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true, Date: store.MonthFirst}) {
 		t.Errorf("after an export of the server: %+v", got)
+	}
+}
+
+func TestDates(t *testing.T) {
+	at := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	for choice, want := range map[string][4]string{
+		"":               {"21 Dec", "Mon 21 Dec", "21 December 2026", "Monday 21 December 2026"},
+		store.MonthFirst: {"Dec 21", "Mon, Dec 21", "December 21, 2026", "Monday, December 21, 2026"},
+		store.ISODate:    {"2026-12-21", "2026-12-21", "2026-12-21", "2026-12-21"},
+	} {
+		u := units{Units: store.Units{Date: choice}, zone: time.UTC}
+		if got := [4]string{u.Day(at), u.Weekday(at), u.FullDate(at), u.Title(at)}; got != want {
+			t.Errorf("%q: got %q", choice, got)
+		}
 	}
 }
 

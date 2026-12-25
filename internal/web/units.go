@@ -33,6 +33,7 @@ func (w *server) saveUnits(rw http.ResponseWriter, r *http.Request) {
 		Speed:    r.FormValue("speed") == "speed",
 		H12:      r.FormValue("clock") == "12",
 		F:        r.FormValue("temperature") == "f",
+		Date:     r.FormValue("date"),
 	})
 	if err != nil {
 		w.fail(rw, r, err)
@@ -134,4 +135,30 @@ func (u units) Time(t time.Time) string {
 		return t.In(u.zone).Format("3:04 PM")
 	}
 	return t.In(u.zone).Format("15:04")
+}
+
+// date writes a day in the chosen order; the layouts are for day first and month first.
+func (u units) date(t time.Time, day, month string) string {
+	layout := day
+	switch u.Date {
+	case store.MonthFirst:
+		layout = month
+	case store.ISODate:
+		layout = time.DateOnly
+	}
+	return t.In(u.zone).Format(layout)
+}
+
+// Day is 21 Dec, for next to other dates of the same time.
+func (u units) Day(t time.Time) string { return u.date(t, "2 Jan", "Jan 2") }
+
+// Weekday is Mon 21 Dec, for in lists.
+func (u units) Weekday(t time.Time) string { return u.date(t, "Mon 2 Jan", "Mon, Jan 2") }
+
+// FullDate is 21 December 2026.
+func (u units) FullDate(t time.Time) string { return u.date(t, "2 January 2006", "January 2, 2006") }
+
+// Title is Monday 21 December 2026, the name of a run without one.
+func (u units) Title(t time.Time) string {
+	return u.date(t, "Monday 2 January 2006", "Monday, January 2, 2006")
 }

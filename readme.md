@@ -41,7 +41,7 @@ Lost the phone, and no browser is logged in any more? On the server, as its user
 `PACER_URL`: `pacer-server spaces` lists the spaces, and `pacer-server login-link <space>` gives a link that logs in
 once.
 
-## Files
+## Backup and restore
 
 *Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
 Without a phone, *start from a backup file* on the login page makes a new space with the runs in it.

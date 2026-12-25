@@ -47,7 +47,6 @@ var (
 func (w *server) parse() error {
 	funcs := template.FuncMap{
 		"clock":     clock,
-		"date":      func(layout string, t time.Time) string { return t.In(w.Zone).Format(layout) },
 		"hash":      func(id string) string { return id[:min(7, len(id))] },
 		"ago":       func(t time.Time) string { return ago(time.Since(t)) },
 		"icon":      icon,
@@ -383,7 +382,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	}
 	title := d.Name
 	if title == "" {
-		title = d.StartTime.In(w.Zone).Format("Monday 2 January 2006")
+		title = w.units(r).Title(d.StartTime)
 	}
 	w.show(rw, r, http.StatusOK, "run", page{
 		Title: title, Path: "~/runs/" + d.ID[:7], Tab: "runs", Data: map[string]any{

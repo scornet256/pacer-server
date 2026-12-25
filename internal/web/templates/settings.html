@@ -8,12 +8,13 @@
     <fieldset><legend>Show</legend><div class="choice">{{ template "choice" (list "speed" "pace" "pace" (not .U.Speed)) }}{{ template "choice" (list "speed" "speed" "speed" .U.Speed) }}</div></fieldset>
     <fieldset><legend>Clock</legend><div class="choice">{{ template "choice" (list "clock" "24" "24 hours" (not .U.H12)) }}{{ template "choice" (list "clock" "12" "12 hours" .U.H12) }}</div></fieldset>
     <fieldset><legend>Temperature</legend><div class="choice">{{ template "choice" (list "temperature" "c" "°C" (not .U.F)) }}{{ template "choice" (list "temperature" "f" "°F" .U.F) }}</div></fieldset>
+    <fieldset class="wide"><legend>Date</legend><div class="choice">{{ template "choice" (list "date" "day" "21 Dec" (eq .U.Date "day")) }}{{ template "choice" (list "date" "month" "Dec 21" (eq .U.Date "month")) }}{{ template "choice" (list "date" "iso" "2026-12-21" (eq .U.Date "iso")) }}</div></fieldset>
     <noscript><button class="button">save</button></noscript>
   </form>
 </section>
 <section class="block t-files">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cp runs.json backup/</span></div>
-  <h2 class="show-title">Files</h2>
+  <h2 class="show-title">Backup and restore</h2>
   <p class="files-hint">One file with all runs, the same kind the app makes. Importing only adds what is not here yet.</p>
   {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
   <div class="files">
@@ -29,7 +30,7 @@
   <h2 class="show-title">Phones</h2>
   <ul class="things">
     {{ range .Data.Phones }}
-    <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired {{ date "2 January 2006" .Created }} · {{ if .Away }}disconnected, can come back by scanning{{ else }}last seen {{ ago .Seen }}{{ end }}</small></div>
+    <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired <span data-date>{{ $.U.FullDate .Created }}</span> · {{ if .Away }}disconnected, can come back by scanning{{ else }}last seen {{ ago .Seen }}{{ end }}</small></div>
       <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="{{ if .Away }}Forget {{ .Name }}? It cannot come back to these runs on its own then.{{ else }}Unpair {{ .Name }}? It stops syncing, and other browsers it logged in are logged out. Runs stay on the server.{{ end }}"><button class="button is-danger">{{ if .Away }}forget{{ else }}unpair{{ end }}</button></form></li>
     {{ else }}<li class="empty">No phone is paired. Pair one before you log out: without a phone there is no way back in.</li>{{ end }}
   </ul>
@@ -41,7 +42,7 @@
   <ul class="things">
     {{ $this := .Data.This }}
     {{ range .Data.Sessions }}
-    <li>{{ icon "screen" }}<div><strong>{{ .Agent }}</strong>{{ if eq .ID $this }} <span class="ref ref-live">this one</span>{{ end }}<small>logged in {{ date "2 January 2006" .Created }} · last seen {{ ago .Seen }}</small></div>
+    <li>{{ icon "screen" }}<div><strong>{{ .Agent }}</strong>{{ if eq .ID $this }} <span class="ref ref-live">this one</span>{{ end }}<small>logged in <span data-date>{{ $.U.FullDate .Created }}</span> · last seen {{ ago .Seen }}</small></div>
       {{ if eq .ID $this }}<form method="post" action="/logout"><button class="button">log out</button></form>{{ else }}<form method="post" action="/settings/browsers/{{ .ID }}/remove"><button class="button">log out</button></form>{{ end }}</li>
     {{ end }}
   </ul>
