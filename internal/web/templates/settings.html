@@ -15,12 +15,12 @@
 <section class="block t-files">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">cp runs.json backup/</span></div>
   <h2 class="show-title">Backup and restore</h2>
-  <p class="files-hint">One file with all runs, the same kind the app makes. Importing only adds what is not here yet.</p>
+  <p class="files-hint">One file with all runs and your units, the same kind the app makes. Importing adds the runs that are not here yet.</p>
   {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
   <div class="files">
-    <a class="button" href="/settings/export">export runs</a>
+    <a class="button" href="/settings/export">export data</a>
     <form method="post" action="/settings/import" enctype="multipart/form-data" data-instant>
-      <label class="button"><input type="file" name="file" accept=".json,application/json" required><span>import runs</span></label>
+      <label class="button"><input type="file" name="file" accept=".json,application/json" required><span>import data</span></label>
       <noscript><button class="button">send</button></noscript>
     </form>
   </div>
@@ -56,7 +56,7 @@
       <p>It does <strong>not</strong> delete anything on your phone: the app keeps its own data, the app will stop syncing to this server.</p>
     </div>
     <div class="files">
-    <a class="button" href="/settings/export">export runs</a>
+    <a class="button" href="/settings/export">export data</a>
     <form method="post" action="/settings/profile/delete" data-confirm="Delete your profile and {{ if eq .Data.Runs 1 }}the 1 run{{ else }}all {{ .Data.Runs }} runs{{ end }} on this server? This cannot be undone. The runs in the app on your phone stay."><button class="button is-danger">delete my profile</button></form>
     </div>
   </div>
