@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"git.simoncor.net/golang/pacer-server/internal/country"
 )
 
 // The rules here are those of the app (domain/ in its repo), so both show the same numbers.
@@ -254,6 +256,14 @@ func (d *Document) Lines() []Line {
 		last.Coords = append(last.Coords, at)
 	}
 	return lines
+}
+
+// Country is the code of the country where it started, empty without a route or when that was nowhere.
+func (d *Document) Country() (string, error) {
+	if len(d.Track.T) == 0 {
+		return "", nil
+	}
+	return country.At(d.Track.Lat[0], d.Track.Lon[0])
 }
 
 // Outline is the shape of the route as an SVG path in a 100 by 100 box, for lists.

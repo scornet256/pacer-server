@@ -158,7 +158,7 @@ func (u units) Weekday(t time.Time) string { return u.date(t, "Mon 2 Jan", "Mon,
 // FullDate is 21 December 2026.
 func (u units) FullDate(t time.Time) string { return u.date(t, "2 January 2006", "January 2, 2006") }
 
-// Title is Monday 21 December 2026, the name of a run without one.
+// Title is Monday 21 December 2026, for on the page of a run.
 func (u units) Title(t time.Time) string {
 	return u.date(t, "Monday 2 January 2006", "Monday, January 2, 2006")
 }

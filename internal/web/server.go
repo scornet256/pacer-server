@@ -85,6 +85,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 
 	mux.HandleFunc("GET /login", w.login)
 	mux.HandleFunc("POST /restore", w.restore)
+	mux.HandleFunc("POST /demo", w.demo)
 	mux.HandleFunc("GET /enter", w.enter)
 	mux.HandleFunc("GET /link", w.linkOpened)
 	mux.HandleFunc("GET /link/status", w.linkStatus)
@@ -92,6 +93,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("GET /{$}", w.user(w.home))
 	mux.Handle("GET /runs", w.user(w.runs))
 	mux.Handle("GET /runs/{id}", w.user(w.run))
+	mux.Handle("POST /runs/{id}/name", w.user(w.rename))
 	mux.Handle("GET /runs/{id}/download", w.user(w.download))
 	mux.Handle("GET /runs/trash", w.user(w.trash))
 	mux.Handle("POST /runs/trash", w.user(w.toTrash))
@@ -102,7 +104,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("POST /settings/units", w.user(w.saveUnits))
 	mux.Handle("GET /settings/export", w.user(w.export))
 	mux.Handle("POST /settings/import", w.user(w.importRuns))
-	mux.Handle("GET /settings/pair", w.user(w.pair))
+	mux.Handle("GET /settings/pair", w.user(w.real(w.pair)))
 	mux.Handle("POST /settings/phones/{id}/remove", w.user(w.removeDevice))
 	mux.Handle("POST /settings/browsers/{id}/remove", w.user(w.removeSession))
 	mux.Handle("POST /settings/profile/delete", w.user(w.deleteProfile))
@@ -212,6 +214,7 @@ func (w *server) startSession(rw http.ResponseWriter, r *http.Request, space, de
 	if err != nil {
 		return err
 	}
+	w.leaveDemo(r)
 	w.cookie(rw, sessionCookie, token, store.SessionTTL)
 	return nil
 }

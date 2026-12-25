@@ -3,9 +3,16 @@
 {{ define "main" }}
 {{ $r := .Data.Run }}
 <section class="block t-head">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span></div>
-  <h1 class="show-title">{{ .Title }}</h1>
-  <p class="show-role">{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }} · {{ if $r.Schedule }}{{ $r.Schedule }}{{ else }}free run{{ end }}</p>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span>{{ template "demo" $r.Demo }}</div>
+  <details class="rename" data-rename>
+    <summary title="rename"><h1 class="show-title">{{ .Title }}</h1>{{ icon "pencil" }}<span class="sr">rename</span></summary>
+    <form method="post" action="/runs/{{ $r.ID }}/name">
+      <label for="name">git commit <span class="flag">--amend -m</span></label>
+      <input id="name" name="name" value="{{ $r.Name }}" maxlength="{{ .Data.MaxName }}" placeholder="{{ .Data.Plan }}" autocomplete="off" enterkeyhint="done">
+      <button class="button is-primary">save</button>
+    </form>
+  </details>
+  <p class="show-role run-when"><span>{{ template "country" .Data.Country }}{{ $.U.Title $r.StartTime }}</span><span>{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }}</span>{{ if and $r.Name $r.Schedule }}<span>{{ $r.Schedule }}</span>{{ end }}</p>
   {{ with .Data.Weather }}<p class="weather"><span class="weather-icon" aria-hidden="true">{{ .Emoji }}</span>{{ .Words }}<span>{{ $.U.Temp . }}</span><span title="wind from the {{ .Compass }}">wind {{ $.U.Wind .WindK }} <svg class="wind" viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate({{ .Arrow }} 12 12)" d="M12 21V4M5 11l7-7 7 7"/></svg></span></p>{{ end }}
   <dl class="stats">
     <div class="is-main"><dt>distance</dt><dd>{{ $.U.Distance $r.Summary.DistanceM }} <small>{{ $.U.Unit }}</small></dd></div>

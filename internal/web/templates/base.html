@@ -45,6 +45,7 @@
         {{ if .User }}<form method="post" action="/logout"><button class="logout" title="log out" aria-label="Log out">{{ icon "exit" }}</button></form>{{ end }}
       </div>
     </header>
+    {{ if .Demo }}<div class="demo-bar" role="note"><span class="ref ref-tag">demo</span><p>These runs are made up. Try anything: this copy is yours alone, and goes a day after your last visit.</p><a class="button" href="/login">use your own runs</a></div>{{ end }}
     <main class="tiles {{ block "layout" . }}{{ end }}">
       {{ block "main" . }}{{ end }}
     </main>
@@ -58,4 +59,6 @@
 </body>
 </html>
 {{ define "ps1" }}<span class="p-user">runner</span><span class="p-at">@</span><span class="p-host">pacer</span><span class="p-sep">:</span><span class="p-path">{{ .Path }}</span><span class="p-dollar">$</span>{{ end }}
+{{ define "country" }}{{ with country . }}<span class="country" role="img" aria-label="{{ . }}" title="{{ . }}">{{ flag $ }}</span>{{ end }}{{ end }}
+{{ define "demo" }}{{ if . }} <span class="ref ref-tag">demo</span>{{ end }}{{ end }}
 {{ define "shape" }}<svg class="shape" viewBox="0 0 100 100" aria-hidden="true"><path d="{{ . }}"/></svg>{{ end }}

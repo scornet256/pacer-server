@@ -10,11 +10,13 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
 	"time"
 
+	"git.simoncor.net/golang/pacer-server/internal/country"
 	"git.simoncor.net/golang/pacer-server/internal/link"
 	"git.simoncor.net/golang/pacer-server/internal/run"
 	"git.simoncor.net/golang/pacer-server/internal/store"
@@ -28,6 +30,7 @@ type page struct {
 	Path    string // in the prompt, such as ~/runs
 	Tab     string
 	User    bool
+	Demo    bool // someone who looks around, with made-up runs
 	U       units
 	TotalM  float64 // of all runs, for the bar
 	Host    string
@@ -50,6 +53,8 @@ func (w *server) parse() error {
 		"hash":      func(id string) string { return id[:min(7, len(id))] },
 		"ago":       func(t time.Time) string { return ago(time.Since(t)) },
 		"icon":      icon,
+		"flag":      country.Flag,
+		"country":   country.Name,
 		"marathons": marathons,
 		"plural": func(n int, word string) string {
 			if n == 1 {
@@ -87,7 +92,7 @@ func (w *server) parse() error {
 func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name string, p page) {
 	p.Host, p.Assets, p.Version, p.Year, p.Dark, p.Light = w.host, w.assets, w.Version, time.Now().Year(), dark, light
 	p.U = w.units(r)
-	p.User = login(r).ID != 0
+	p.User, p.Demo = login(r).ID != 0, login(r).Demo
 	if p.User {
 		var err error
 		if p.TotalM, err = w.space(r).DistanceM(r.Context()); err != nil {
@@ -380,16 +385,34 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	if steps > 0 {
 		stride = d.Summary.DistanceM / float64(steps)
 	}
-	title := d.Name
+	where, err := d.Country()
+	if err != nil {
+		slog.Error("looking up the country failed", "error", err)
+	}
+	title, plan := d.Name, "free run"
+	if d.Schedule != "" {
+		plan = d.Schedule
+	}
 	if title == "" {
-		title = w.units(r).Title(d.StartTime)
+		title = strings.ToUpper(plan[:1]) + plan[1:]
 	}
 	w.show(rw, r, http.StatusOK, "run", page{
 		Title: title, Path: "~/runs/" + d.ID[:7], Tab: "runs", Data: map[string]any{
-			"Run": d, "Weather": sky, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
+			"Run": d, "Country": where, "Plan": plan, "MaxName": run.MaxName, "Weather": sky, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
 			"Cadence": d.Cadence(), "PaceS": run.Pace(d.Summary.RunDistanceM, d.Summary.MovingS), "HasMap": len(d.Track.T) > 1,
 		},
 	})
+}
+
+// rename gives a run a name, or takes it away.
+func (w *server) rename(rw http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(rw, r.Body, maxSmall)
+	id := r.PathValue("id")
+	if err := w.space(r).Rename(r.Context(), id, r.FormValue("name")); err != nil {
+		w.fail(rw, r, err)
+		return
+	}
+	http.Redirect(rw, r, "/runs/"+url.PathEscape(id), http.StatusSeeOther)
 }
 
 func (w *server) download(rw http.ResponseWriter, r *http.Request) {
@@ -451,6 +474,7 @@ func (w *server) remove(rw http.ResponseWriter, r *http.Request, work func(conte
 }
 
 func (w *server) logout(rw http.ResponseWriter, r *http.Request) {
+	w.leaveDemo(r)
 	if err := w.space(r).RemoveSession(r.Context(), login(r).ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		w.fail(rw, r, err)
 		return
@@ -466,7 +490,7 @@ func (w *server) pair(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) login(rw http.ResponseWriter, r *http.Request) {
-	if w.session(r).ID != 0 {
+	if found := w.session(r); found.ID != 0 && !found.Demo {
 		http.Redirect(rw, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -551,6 +575,6 @@ func (w *server) enter(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	slog.Info("login link used", "space", space.ID)
+	slog.Info("login link used", "profile", space.ID)
 	http.Redirect(rw, r, "/settings", http.StatusSeeOther)
 }

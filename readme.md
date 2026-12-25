@@ -27,24 +27,35 @@ Put a proxy that does HTTPS in front of it.
 
 The login page shows a QR code. Scan it in Pacer, then type the 6 digits that appear on the site into the app.
 
-- A phone that is new here gets a space of its own, with only its own runs, and the browser is logged in to it.
-- A phone that is known logs the browser in to its space.
+- A phone that is new here gets a profile of its own, with only its own runs, and the browser is logged in to it.
+- A phone that is known logs the browser in to its profile.
 - A second phone for the same runs: log in, and scan the code under *settings*, *pair a phone*, with it.
-- A phone of another space that scans that code can move: it asks first, and then sends its runs to the new space. What
-  was in the old one stays there, for browsers that are logged in to it.
-- A phone that disconnects can come back to its space by scanning again. One that is removed in *settings* cannot.
+- A phone of another profile that scans that code can move: it asks first, and then sends its runs to the new profile.
+  What was in the old one stays there, for browsers that are logged in to it.
+- A phone that disconnects can come back to its profile by scanning again. One that is removed in *settings* cannot.
 
-Anyone who can reach the server can get a space. There is room for 250 MB of packed runs in each, thousands of runs,
-and for 20 new spaces a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
+Anyone who can reach the server can get a profile. There is room for 250 MB of packed runs in each, thousands of runs,
+and for 20 new profiles a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
 
 Lost the phone, and no browser is logged in any more? On the server, as its user and with the same `PACER_DATA` and
-`PACER_URL`: `pacer-server spaces` lists the spaces, and `pacer-server login-link <space>` gives a link that logs in
-once.
+`PACER_URL`: `pacer-server profiles` lists the profiles, and `pacer-server login-link <profile>` gives a link that logs
+in once.
+
+## Looking around
+
+The login page also opens a demo: a year of made-up runs all over the world, the same ones as in the app. Every visitor
+gets a copy to change, delete and export; it goes a day after the last visit. These copies are no profiles and do not
+count as newcomers.
+
+## Names and flags
+
+A run is called after its schedule, until you give it a name on its page or in the app. The name that was chosen last
+counts, wherever that was. The flag is of the country where the run started. The server finds that by itself.
 
 ## Backup and restore
 
 *Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
-Without a phone, *start from a backup file* on the login page makes a new space with the runs in it.
+Without a phone, *start from a backup file* on the login page makes a new profile with the runs in it.
 
 ## Deleting
 
@@ -55,21 +66,24 @@ ever deletes a run on a phone.
 
 ## API
 
-The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own space. Runs are
-`pacer.run/v1` documents, described in `docs/sync.md` of the app, and come back exactly as they were sent.
+The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own profile. Runs are
+`pacer.run/v1` documents, described in `docs/sync.md` of the app, and come back as they were sent, apart
+from a newer name.
 
 | request                        | what                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------ |
 | `POST /api/v1/link/scan`       | `{token}` from the QR code gives `{ticket, kind, move, browser, server}` |
 | `POST /api/v1/link/confirm`    | `{ticket, code, name}` gives `{key}` when pairing                        |
 | `GET /api/v1/status`           | whether the key still works                                              |
-| `GET /api/v1/runs`             | id, start and distance of every run                                      |
+| `GET /api/v1/runs`             | id, start and distance of every run, and the name the user gave it       |
 | `GET /api/v1/runs/{id}`        | one run                                                                  |
 | `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site       |
 | `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                      |
 | `DELETE /api/v1/device`        | disconnect; the key then only serves to come back by scanning            |
 
 ## Working on it
+
+`tools/demo/make.py` makes the demo runs, `tools/country/make.py` packs the borders of countries.
 
 ```sh
 go run . import pacer-export.json   # an export from the app
@@ -90,7 +104,9 @@ server asks for it once per run, with the date and the place rounded to some 10 
 Pacer stands on the work of others. If you like it, have a look at them too:
 
 - [Open-Meteo](https://open-meteo.com): free weather data for everyone (CC BY 4.0)
-- [OpenStreetMap](https://www.openstreetmap.org/copyright): the map itself, made by its contributors (ODbL)
+- [OpenStreetMap](https://www.openstreetmap.org/copyright): the map itself, and the routes of the demo runs in
+  `tools/demo/routes.json`, made by its contributors (ODbL)
+- [Natural Earth](https://www.naturalearthdata.com): the borders of countries, for the flags (public domain)
 - [OpenFreeMap](https://openfreemap.org): hosts the map tiles, free and without a key
 - [MapLibre](https://maplibre.org): draws the maps (BSD)
 - [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) and [rsc.io/qr](https://github.com/rsc/qr): the database and

@@ -15,11 +15,11 @@
     <div class="run-item"><input type="checkbox" name="run" value="{{ .ID }}" aria-label="{{ $.U.Title .Start }}, {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
     <a class="run-row" href="/runs/{{ .ID }}" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
       {{ template "shape" .Outline }}
-      <span class="run-date">{{ $.U.Weekday .Start }}<small>{{ $.U.Time .Start }}</small></span>
+      <span class="run-date"><span class="run-day">{{ template "country" .Country }}{{ $.U.Weekday .Start }}</span><small>{{ $.U.Time .Start }}{{ template "demo" .Demo }}</small></span>
       <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}</span>
       <span class="run-time">{{ clock .DurationS }}</span>
       <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
-      <span class="run-plan">{{ if .Schedule }}{{ .Schedule }}{{ else }}free run{{ end }}</span>
+      <span class="run-plan{{ if .Name }} is-named{{ end }}">{{ or .Name .Schedule "free run" }}</span>
       <span class="run-breaks">{{ if .Breaks }}{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}{{ end }}</span>
     </a></div>
     {{ end }}
@@ -31,7 +31,7 @@
     <label><input type="checkbox" data-pick-all>select all</label>
     <span data-pick-count role="status"></span>
     <button class="button" type="button" data-pick-off>cancel</button>
-    <button class="button is-danger" data-pick-go>move to trash</button>
+    <button class="button is-danger" data-pick-go>{{ icon "trash" }}move to trash</button>
   </div>
   </form>
 </section>

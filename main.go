@@ -28,9 +28,10 @@ var version = "dev"
 const usage = `usage: pacer-server [command]
 
   serve              run the website and the API (default)
-  spaces             list the spaces: every person that uses this server has one
-  login-link [space] print a link that logs in once, for who lost the phone
-  import <file> [space]
+  profiles           list the profiles: every person that uses this server has one
+  login-link [profile]
+                     print a link that logs in once, for who lost the phone
+  import <file> [profile]
                      add the runs of a Pacer export
   health             exit 0 when the server on this machine answers
   version            print the version
@@ -39,7 +40,7 @@ environment:
   PACER_LISTEN       address to listen on (:8080)
   PACER_URL          address people and phones use, such as https://pacer.example.com (http://localhost:8080)
   PACER_DATA         folder for the database (./data)
-  PACER_NEWCOMERS    off: phones that are new here do not get a space of their own
+  PACER_NEWCOMERS    off: phones that are new here do not get a profile of their own
   PACER_WEATHER      off: do not look up the weather of runs at open-meteo.com
   TZ                 time zone for dates (Europe/Amsterdam)
 `
@@ -61,7 +62,7 @@ func command(args []string) error {
 	switch name {
 	case "serve":
 		return serve(ctx)
-	case "spaces":
+	case "profiles":
 		return withStore(func(s *store.Store) error { return listSpaces(ctx, s) })
 	case "login-link":
 		return withStore(func(s *store.Store) error { return loginLink(ctx, s, args[1:]) })
@@ -118,7 +119,14 @@ func serve(ctx context.Context) error {
 		background, cancel := context.WithCancel(ctx)
 		var work sync.WaitGroup
 		defer func() { cancel(); work.Wait() }()
-		work.Go(func() { emptyTrash(background, s) })
+		work.Go(func() { cleanUp(background, s) })
+		work.Go(func() {
+			if n, err := s.FindCountries(background); err != nil && background.Err() == nil {
+				slog.Error("looking up countries failed", "error", err)
+			} else if n > 0 {
+				slog.Info("countries of older runs added", "runs", n)
+			}
+		})
 		if env("PACER_WEATHER", "on") != "off" {
 			work.Go(func() { weather.New().Keep(background, s, wake) })
 		}
@@ -149,8 +157,8 @@ func serve(ctx context.Context) error {
 	})
 }
 
-// emptyTrash deletes what is in the trash long enough, every hour until ctx ends.
-func emptyTrash(ctx context.Context, s *store.Store) {
+// cleanUp deletes what is in the trash long enough, and demos nobody looks at, every hour until ctx ends.
+func cleanUp(ctx context.Context, s *store.Store) {
 	hourly := time.NewTicker(time.Hour)
 	defer hourly.Stop()
 	for {
@@ -158,6 +166,11 @@ func emptyTrash(ctx context.Context, s *store.Store) {
 			slog.Error("emptying the trash failed", "error", err)
 		} else if n > 0 {
 			slog.Info("old trash deleted", "runs", n)
+		}
+		if n, err := s.DropDemos(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("clearing out demos failed", "error", err)
+		} else if n > 0 {
+			slog.Info("old demos deleted", "demos", n)
 		}
 		select {
 		case <-ctx.Done():
@@ -175,7 +188,7 @@ func listSpaces(ctx context.Context, s *store.Store) error {
 	return err
 }
 
-// pick finds the space that was named, or the only one there is.
+// pick finds the profile that was named, or the only one there is.
 func pick(ctx context.Context, s *store.Store, args []string) (*store.Space, error) {
 	spaces, err := s.Spaces(ctx)
 	if err != nil {
@@ -189,7 +202,7 @@ func pick(ctx context.Context, s *store.Store, args []string) (*store.Space, err
 			return s.Space(x.ID), nil
 		}
 	}
-	return nil, errors.New("name a space by its number, see: pacer-server spaces")
+	return nil, errors.New("name a profile by its number, see: pacer-server profiles")
 }
 
 func loginLink(ctx context.Context, s *store.Store, args []string) error {

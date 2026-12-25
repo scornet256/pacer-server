@@ -9,16 +9,18 @@ import (
 	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
-// WithoutWeather lists the runs of all spaces whose weather was not looked up yet, newest first.
+// WithoutWeather lists the runs whose weather was not looked up yet, newest first. A demo is not worth a question to
+// someone else's server.
 func (s *Store) WithoutWeather(ctx context.Context) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT n FROM runs WHERE trashed IS NULL AND NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.n) ORDER BY start DESC")
+		`SELECT n FROM runs WHERE trashed IS NULL AND NOT EXISTS (SELECT 1 FROM weather WHERE run = runs.n)
+			AND NOT EXISTS (SELECT 1 FROM spaces WHERE id = space AND demo = 1) ORDER BY start DESC`)
 	return collect(rows, err, func(n *int64) []any { return []any{n} })
 }
 
 // DocumentOf is the document of a run from WithoutWeather.
 func (s *Store) DocumentOf(ctx context.Context, n int64) ([]byte, error) {
-	return document(s.db.QueryRowContext(ctx, "SELECT document FROM runs WHERE n = ?", n))
+	return document(s.db.QueryRowContext(ctx, "SELECT id, document, name, named FROM runs WHERE n = ?", n))
 }
 
 // SetWeather keeps the weather of a run; nil when there is none to be had.

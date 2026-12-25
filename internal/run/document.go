@@ -26,6 +26,7 @@ type Document struct {
 	StartTime time.Time `json:"startTime"`
 	EndTime   time.Time `json:"endTime"`
 	Name      string    `json:"name"`
+	NamedAt   time.Time `json:"namedAt"` // when the user chose the name, so the last choice wins
 	Demo      bool      `json:"demo"`
 	Schedule  string    `json:"schedule"`
 	Plan      *Plan     `json:"plan"`

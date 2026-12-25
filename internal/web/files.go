@@ -36,7 +36,16 @@ func (w *server) export(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) importRuns(rw http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxImport)
+	most := int64(maxImport)
+	if login(r).Demo { // that is a stranger too
+		if !w.restoring.TryLock() {
+			w.imported(rw, r, store.Imported{}, store.ErrBusy)
+			return
+		}
+		defer w.restoring.Unlock()
+		most = maxRestore
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, most)
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		w.imported(rw, r, store.Imported{}, errBroken)
@@ -66,6 +75,9 @@ func (w *server) imported(rw http.ResponseWriter, r *http.Request, done store.Im
 	if done.Units {
 		result += ".units"
 	}
+	if done.Demo > 0 {
+		result += ".demo"
+	}
 	if err != nil {
 		if result = importProblem(err); result == "" {
 			w.fail(rw, r, err)
@@ -81,6 +93,8 @@ func importProblem(err error) string {
 	switch {
 	case errors.Is(err, store.ErrNotPacer):
 		return "other"
+	case errors.Is(err, store.ErrOnlyDemo):
+		return "demo"
 	case errors.Is(err, errBroken), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &large):
 		return "broken"
 	case errors.Is(err, store.ErrFull):
@@ -99,6 +113,8 @@ func importMessage(result string) string {
 		return ""
 	case "other":
 		return "That is not a Pacer export."
+	case "demo":
+		return "That file has only demo runs. To see those, look around with the demo."
 	case "broken":
 		return "That file did not arrive whole, or is too large."
 	case "full":
@@ -106,6 +122,7 @@ func importMessage(result string) string {
 	case "busy":
 		return "The server is busy with other newcomers. Try again later."
 	}
+	result, demo := strings.CutSuffix(result, ".demo")
 	result, units := strings.CutSuffix(result, ".units")
 	var done store.Imported
 	if n, err := fmt.Sscanf(result, "%d.%d.%d", &done.Added, &done.Known, &done.Refused); n != 3 || err != nil {
@@ -122,13 +139,16 @@ func importMessage(result string) string {
 	if units {
 		message += " The units are now as in the file."
 	}
+	if demo {
+		message += " Demo runs were left out."
+	}
 	return message
 }
 
 // restore is for who has a file but no phone: it makes a space with those runs, and logs the browser in to it. This is
 // open to everyone, so nothing is stored before the file turns out to have runs.
 func (w *server) restore(rw http.ResponseWriter, r *http.Request) {
-	if w.session(r).ID != 0 {
+	if found := w.session(r); found.ID != 0 && !found.Demo {
 		http.Redirect(rw, r, "/settings", http.StatusSeeOther)
 		return
 	}
@@ -145,7 +165,7 @@ func (w *server) restore(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/login?import="+problem, http.StatusSeeOther)
 		return
 	}
-	slog.Info("space made from a file", "space", space.ID, "runs", done.Added)
+	slog.Info("profile made from a file", "profile", space.ID, "runs", done.Added)
 	w.imported(rw, r, done, nil)
 }
 
@@ -170,8 +190,8 @@ func (w *server) restored(rw http.ResponseWriter, r *http.Request) (*store.Space
 	if err != nil {
 		return nil, none, err
 	}
-	if !bundle.HasRuns() {
-		return nil, none, store.ErrNotPacer
+	if err := bundle.HasRuns(); err != nil {
+		return nil, none, err
 	}
 	space, err := w.store.NewSpace(r.Context())
 	if err != nil {

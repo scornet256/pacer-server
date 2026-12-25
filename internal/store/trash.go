@@ -25,11 +25,11 @@ func (t Trashed) DaysLeft() int {
 // Trash lists the runs in it, the last one that was thrown away first.
 func (s *Space) Trash(ctx context.Context) ([]Trashed, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, start, schedule, distance_m, run_distance_m, duration_s, moving_s,
-		outline, trashed FROM runs WHERE space = ? AND trashed IS NOT NULL ORDER BY trashed DESC, start DESC`, s.ID)
+		outline, name, demo, coalesce(country, ''), trashed FROM runs WHERE space = ? AND trashed IS NOT NULL ORDER BY trashed DESC, start DESC`, s.ID)
 	return collect(rows, err, func(t *Trashed) []any {
 		return []any{
 			&t.ID, millis{&t.Start}, &t.Schedule, &t.DistanceM, &t.RunDistanceM, &t.DurationS, &t.MovingS, &t.Outline,
-			millis{&t.At},
+			&t.Name, &t.Demo, &t.Country, millis{&t.At},
 		}
 	})
 }

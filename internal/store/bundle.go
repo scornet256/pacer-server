@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/run"
@@ -17,11 +16,15 @@ const exportSchema = "pacer.export/v1"
 // ErrNotPacer is for a file that is not an export or a run.
 var ErrNotPacer = errors.New("not a Pacer export")
 
+// ErrOnlyDemo is for an export with nothing but made-up runs.
+var ErrOnlyDemo = errors.New("only demo runs")
+
 // Imported counts what an import did.
 type Imported struct {
 	Added   int
 	Known   int  // already here, left as they are
 	Refused int  // damaged
+	Demo    int  // made up, and only kept in a demo
 	Units   bool // the way numbers are written changed too
 }
 
@@ -52,25 +55,35 @@ func ReadBundle(from io.Reader) (*Bundle, error) {
 	return &file, nil
 }
 
-// HasRuns tells whether there is a run in it that can be read.
-func (b *Bundle) HasRuns() bool {
-	return slices.ContainsFunc(b.Runs, func(raw json.RawMessage) bool {
-		doc, err := run.Parse(raw)
-		return err == nil && !doc.Demo
-	})
+// HasRuns fails when there is no run in it that can be read, or only demo runs.
+func (b *Bundle) HasRuns() error {
+	err := ErrNotPacer
+	for _, raw := range b.Runs {
+		if doc, bad := run.Parse(raw); bad == nil && !doc.Demo {
+			return nil
+		} else if bad == nil {
+			err = ErrOnlyDemo
+		}
+	}
+	return err
 }
 
-// Import adds the runs of a file. Who picks a file wants what is in it, so runs that were deleted here, or are in the trash, come back. Demo
-// runs are left out.
+// Import adds the runs of a file. Who picks a file wants what is in it, so runs that were deleted here, or are in
+// the trash, come back. Demo runs are left out, except in a demo.
 func (s *Space) Import(ctx context.Context, file *Bundle) (Imported, error) {
 	var done Imported
+	isDemo, err := s.isDemo(ctx)
+	if err != nil {
+		return done, err
+	}
 	for _, raw := range file.Runs {
 		doc, err := run.Parse(raw)
 		if err != nil {
 			done.Refused++
 			continue
 		}
-		if doc.Demo {
+		if doc.Demo && !isDemo {
+			done.Demo++
 			continue
 		}
 		if back, err := s.FromTrash(ctx, doc.ID); err != nil {
@@ -88,12 +101,19 @@ func (s *Space) Import(ctx context.Context, file *Bundle) (Imported, error) {
 		if _, err := s.db.ExecContext(ctx, "DELETE FROM deleted_runs WHERE space = ? AND id = ?", s.ID, doc.ID); err != nil {
 			return done, err
 		}
-		if err := s.SaveRun(ctx, doc, raw); err != nil {
-			return done, err
+		var ours bool
+		if doc.Demo {
+			if ours, err = s.importDemo(ctx, doc.ID); err != nil {
+				return done, err
+			}
+		}
+		if !ours {
+			if err := s.SaveRun(ctx, doc, raw); err != nil {
+				return done, err
+			}
 		}
 		done.Added++
 	}
-	var err error
 	done.Units, err = s.importUnits(ctx, file.Units)
 	return done, err
 }

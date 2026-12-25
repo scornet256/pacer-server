@@ -32,7 +32,7 @@
     {{ range .Data.Phones }}
     <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired <span data-date>{{ $.U.FullDate .Created }}</span> · {{ if .Away }}disconnected, can come back by scanning{{ else }}last seen {{ ago .Seen }}{{ end }}</small></div>
       <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="{{ if .Away }}Forget {{ .Name }}? It cannot come back to these runs on its own then.{{ else }}Unpair {{ .Name }}? It stops syncing, and other browsers it logged in are logged out. Runs stay on the server.{{ end }}"><button class="button is-danger">{{ if .Away }}forget{{ else }}unpair{{ end }}</button></form></li>
-    {{ else }}<li class="empty">No phone is paired. Pair one before you log out: without a phone there is no way back in.</li>{{ end }}
+    {{ else }}<li class="empty">{{ if $.Demo }}A demo has no phone. Pair your own, and its runs show up here.{{ else }}No phone is paired. Pair one before you log out: without a phone there is no way back in.{{ end }}</li>{{ end }}
   </ul>
   <a class="button is-primary" href="/settings/pair">pair a phone</a>
 </section>

@@ -155,6 +155,19 @@
     units.addEventListener("change", () => { saving = saving.then(save); });
   }
 
+  // renaming a run: start typing right away, and Escape changes nothing
+  const rename = document.querySelector("[data-rename]");
+  if (rename) {
+    const name = rename.querySelector("input");
+    rename.addEventListener("toggle", () => { if (rename.open) name.select(); });
+    name.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      name.value = name.defaultValue;
+      rename.open = false;
+      rename.querySelector("summary").focus();
+    });
+  }
+
   // a chosen file is sent right away
   document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
 

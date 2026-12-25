@@ -230,10 +230,16 @@ func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, p phone) {
 		ID        string    `json:"id"`
 		StartTime time.Time `json:"startTime"`
 		DistanceM float64   `json:"distanceM"`
+		Name      string    `json:"name,omitempty"`
+		NamedAt   time.Time `json:"namedAt,omitzero"`
 	}
 	list := make([]item, 0, len(rows))
 	for _, row := range rows {
-		list = append(list, item{row.ID, row.Start.UTC(), row.DistanceM})
+		one := item{ID: row.ID, StartTime: row.Start.UTC(), DistanceM: row.DistanceM}
+		if row.Named > 0 {
+			one.Name, one.NamedAt = row.Name, time.UnixMilli(row.Named).UTC()
+		}
+		list = append(list, one)
 	}
 	answer(rw, http.StatusOK, map[string]any{"runs": list})
 }

@@ -76,7 +76,11 @@ func (w *server) deleteProfile(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	slog.Info("profile deleted", "space", space.ID)
+	slog.Info("profile deleted", "profile", space.ID)
 	w.cookie(rw, sessionCookie, "", 0)
-	http.Redirect(rw, r, "/login?profile=deleted", http.StatusSeeOther)
+	next := "/login?profile=deleted"
+	if login(r).Demo {
+		next = "/login" // nothing of anyone was deleted
+	}
+	http.Redirect(rw, r, next, http.StatusSeeOther)
 }

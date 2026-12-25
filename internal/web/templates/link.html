@@ -24,6 +24,7 @@
         <label>{{ icon "restore" }}<span>No phone at hand? <strong>Start from a backup file</strong></span><input type="file" name="file" accept=".json,application/json" required></label>
         <noscript><button class="button">send</button></noscript>
       </form>{{ end }}
+      {{ if eq .Data.Kind "login" }}<form class="link-demo" method="post" action="/demo"><button>{{ icon "look" }}<span>Just curious? <strong>Look around with demo runs</strong></span></button></form>{{ end }}
       {{ with .Data.Message }}<p class="k-red" role="alert">{{ . }}</p>{{ end }}
     </div>
   </div>

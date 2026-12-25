@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"git.simoncor.net/golang/pacer-server/internal/demo"
 	"git.simoncor.net/golang/pacer-server/internal/run"
 
 	_ "modernc.org/sqlite" // the driver
@@ -126,6 +127,14 @@ CREATE INDEX runs_start ON runs (space, start);
 `, `
 -- when it went to the trash, NULL for a run that is not in there
 ALTER TABLE runs ADD COLUMN trashed INTEGER;
+`, `
+-- a demo space is of someone who looks around; a demo run is made up, and an empty document means it is in the package demo
+ALTER TABLE spaces ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE runs ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
+-- when the user chose the name, 0 for never; the name here is the one that counts, not the one in the document
+ALTER TABLE runs ADD COLUMN named INTEGER NOT NULL DEFAULT 0;
+-- the code of the country it was in, empty when it was nowhere, NULL when nobody looked yet
+ALTER TABLE runs ADD COLUMN country TEXT;
 `}
 
 // Store is the database.
@@ -182,7 +191,8 @@ func (s *Store) tx(ctx context.Context, work func(*sql.Tx) error) error {
 type Row struct {
 	ID           string
 	Start        time.Time
-	Name         string
+	Name         string // empty when it has none
+	Named        int64  // when the user chose it, in milliseconds
 	Schedule     string
 	DistanceM    float64
 	RunDistanceM float64
@@ -190,6 +200,8 @@ type Row struct {
 	MovingS      float64
 	Breaks       int
 	Outline      string
+	Demo         bool
+	Country      string // its code, such as NL
 }
 
 // PaceS is the average running pace in seconds per kilometre.
@@ -203,6 +215,10 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 		return err
 	}
 	if err := zip.Close(); err != nil {
+		return err
+	}
+	where, err := d.Country()
+	if err != nil {
 		return err
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
@@ -219,17 +235,23 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 			s.ID, d.ID).Scan(&size); err != nil {
 			return err
 		}
-		if size+int64(packed.Len()) > maxSpace {
+		most, err := s.most(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if size+int64(packed.Len()) > most {
 			return ErrFull
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
-			duration_s, moving_s, breaks, outline, uploaded, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (space, id) DO UPDATE SET start = excluded.start, name = excluded.name, schedule = excluded.schedule,
+		_, err = tx.ExecContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
+			duration_s, moving_s, breaks, outline, uploaded, document, demo, named, country)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (space, id) DO UPDATE SET start = excluded.start,
+			name = iif(excluded.named >= named, excluded.name, name), named = max(excluded.named, named), schedule = excluded.schedule,
 			distance_m = excluded.distance_m, run_distance_m = excluded.run_distance_m, duration_s = excluded.duration_s,
 			moving_s = excluded.moving_s, breaks = excluded.breaks, outline = excluded.outline,
-			uploaded = excluded.uploaded, document = excluded.document`,
-			s.ID, d.ID, d.StartTime.UnixMilli(), d.Name, d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
-			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), packed.Bytes())
+			uploaded = excluded.uploaded, document = excluded.document, country = excluded.country`,
+			s.ID, d.ID, d.StartTime.UnixMilli(), run.CleanName(d.Name), d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
+			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), packed.Bytes(), d.Demo, d.Named(), where)
 		return err
 	})
 }
@@ -237,11 +259,11 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 // Runs lists all runs that are not in the trash, newest first.
 func (s *Space) Runs(ctx context.Context) ([]Row, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, start, name, schedule, distance_m, run_distance_m, duration_s,
-		moving_s, breaks, outline FROM runs WHERE space = ? AND trashed IS NULL ORDER BY start DESC`, s.ID)
+		moving_s, breaks, outline, demo, named, coalesce(country, '') FROM runs WHERE space = ? AND trashed IS NULL ORDER BY start DESC`, s.ID)
 	return collect(rows, err, func(r *Row) []any {
 		return []any{
 			&r.ID, millis{&r.Start}, &r.Name, &r.Schedule, &r.DistanceM, &r.RunDistanceM, &r.DurationS,
-			&r.MovingS, &r.Breaks, &r.Outline,
+			&r.MovingS, &r.Breaks, &r.Outline, &r.Demo, &r.Named, &r.Country,
 		}
 	})
 }
@@ -253,19 +275,39 @@ func (s *Space) DistanceM(ctx context.Context) (float64, error) {
 	return sum, err
 }
 
-// Document gives a run back exactly as it was sent.
+// Rename gives a run another name, or none. A phone may have a clock that is ahead, and still the last choice wins.
+func (s *Space) Rename(ctx context.Context, id, name string) error {
+	return changed(s.db.ExecContext(ctx,
+		"UPDATE runs SET name = ?, named = max(?, named + 1) WHERE space = ? AND id = ? AND trashed IS NULL",
+		run.CleanName(name), time.Now().UnixMilli(), s.ID, id))
+}
+
+// Document gives a run back exactly as it was sent, apart from a name it got here.
 func (s *Space) Document(ctx context.Context, id string) ([]byte, error) {
 	return document(s.db.QueryRowContext(ctx,
-		"SELECT document FROM runs WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
+		"SELECT id, document, name, named FROM runs WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
 }
 
 func document(row *sql.Row) ([]byte, error) {
+	var id, name string
 	var packed []byte
-	err := row.Scan(&packed)
+	var named int64
+	err := row.Scan(&id, &packed, &name, &named)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, err
+	}
+	raw, err := unpack(id, packed)
+	if err != nil || named == 0 {
+		return raw, err
+	}
+	return run.Rename(raw, name, time.UnixMilli(named))
+}
+
+func unpack(id string, packed []byte) ([]byte, error) {
+	if len(packed) == 0 {
+		return demo.Document(id)
 	}
 	zip, err := gzip.NewReader(bytes.NewReader(packed))
 	if err != nil {
@@ -290,7 +332,7 @@ func (s *Store) NewSpace(ctx context.Context) (*Space, error) {
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var today int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM spaces WHERE created > ?",
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM spaces WHERE created > ? AND demo = 0",
 			now.Add(-24*time.Hour).UnixMilli()).Scan(&today); err != nil {
 			return err
 		}
@@ -314,11 +356,11 @@ type Overview struct {
 	Runs   int
 }
 
-// Spaces lists all spaces.
+// Spaces lists all spaces, apart from those of the demo.
 func (s *Store) Spaces(ctx context.Context) ([]Overview, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,
 		coalesce((SELECT group_concat(name, ', ') FROM devices WHERE space = spaces.id), ''),
-		(SELECT count(*) FROM runs WHERE space = spaces.id AND trashed IS NULL) FROM spaces ORDER BY id`)
+		(SELECT count(*) FROM runs WHERE space = spaces.id AND trashed IS NULL) FROM spaces WHERE demo = 0 ORDER BY id`)
 	return collect(rows, err, func(o *Overview) []any { return []any{&o.ID, &o.Phones, &o.Runs} })
 }
 
@@ -415,12 +457,13 @@ type Session struct {
 	Agent   string
 	Created time.Time
 	Seen    time.Time
+	Demo    bool // of someone who looks around
 }
 
-const sessionColumns = "id, space, agent, created, seen"
+const sessionColumns = "id, space, agent, created, seen, (SELECT demo FROM spaces WHERE spaces.id = space)"
 
 func (x *Session) fields() []any {
-	return []any{&x.ID, &x.Space, &x.Agent, millis{&x.Created}, millis{&x.Seen}}
+	return []any{&x.ID, &x.Space, &x.Agent, millis{&x.Created}, millis{&x.Seen}, &x.Demo}
 }
 
 // AddSession logs a browser in; device is 0 when no phone did that.

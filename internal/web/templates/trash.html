@@ -16,7 +16,7 @@
     <label class="run-item"><input type="checkbox" name="run" value="{{ .ID }}">
     <span class="run-row" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
       {{ template "shape" .Outline }}
-      <span class="run-date">{{ $.U.Weekday .Start }}<small>{{ $.U.Time .Start }}</small></span>
+      <span class="run-date">{{ template "country" .Country }}{{ $.U.Weekday .Start }}<small>{{ $.U.Time .Start }}{{ template "demo" .Demo }}</small></span>
       <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}</span>
       <span class="run-time">{{ clock .DurationS }}</span>
       <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
