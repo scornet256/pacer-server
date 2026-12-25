@@ -266,7 +266,6 @@ i.is-stand { background: var(--overlay1); }
 
 .profile { display: grid; align-items: center; justify-items: start; gap: 18px 40px; margin-top: 14px; }
 .profile p { margin: 0; text-wrap: balance; color: var(--subtext1); }
-.profile p + p { margin-top: 6px; }
 .profile .files { margin: 0; }
 
 /* ---------- sizes ---------- */
