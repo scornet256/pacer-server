@@ -65,11 +65,15 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	}
 	config.BaseURL = strings.TrimSuffix(config.BaseURL, "/")
 	w := &server{Config: config, host: base.Hostname(), secure: base.Scheme == "https", store: s, links: link.New()}
-	static, err := fs.Sub(files, "static")
+	source, err := fs.Sub(files, "static")
 	if err != nil {
 		return nil, nil, err
 	}
-	if w.assets, err = fingerprint(static); err != nil {
+	if w.assets, err = fingerprint(source); err != nil {
+		return nil, nil, err
+	}
+	assets, err := static(source)
+	if err != nil {
 		return nil, nil, err
 	}
 	if err := w.parse(); err != nil {
@@ -78,7 +82,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("ok\n")) })
-	mux.Handle("GET /static/", http.StripPrefix("/static/", cached(http.FileServerFS(static))))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", assets))
 	mux.HandleFunc("GET /robots.txt", func(rw http.ResponseWriter, _ *http.Request) {
 		_, _ = rw.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
@@ -138,17 +142,6 @@ func fingerprint(static fs.FS) (string, error) {
 		return err
 	})
 	return hex.EncodeToString(sum.Sum(nil))[:12], err
-}
-
-func cached(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("v") {
-			rw.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			rw.Header().Set("Cache-Control", "public, max-age=3600")
-		}
-		next.ServeHTTP(rw, r)
-	})
 }
 
 func (w *server) headers(next http.Handler) http.Handler {

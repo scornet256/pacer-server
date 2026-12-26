@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -105,9 +106,17 @@ func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name 
 		http.Error(rw, "something went wrong", http.StatusInternalServerError)
 		return
 	}
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+	body := out.Bytes()
+	h := rw.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Vary", "Accept-Encoding")
+	if takesGzip(r) {
+		h.Set("Content-Encoding", "gzip")
+		body = pack(body, gzip.BestSpeed)
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
 	rw.WriteHeader(status)
-	_, _ = out.WriteTo(rw)
+	_, _ = rw.Write(body)
 }
 
 func (w *server) fail(rw http.ResponseWriter, r *http.Request, err error) {
