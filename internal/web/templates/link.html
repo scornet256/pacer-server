@@ -21,7 +21,7 @@
       {{ if eq .Data.Kind "pair" }}<p class="link-help">This phone joins your runs. Someone else's phone? Let them scan the code of the login page, for a place of their own.</p>
       {{ else if .Data.Newcomers }}<p class="link-help">New here? Your phone gets a place of its own, that only you see.</p>
       <form class="link-file" method="post" action="/restore" enctype="multipart/form-data" data-instant>
-        <label>{{ icon "restore" }}<span>No phone at hand? <strong>Start from a backup file</strong></span><input type="file" name="file" accept=".json,application/json" required></label>
+        <label>{{ icon "restore" }}<span>No phone at hand? <strong>Start from a backup file</strong></span><input type="file" name="file" accept=".json,.gz,application/json,application/gzip" required></label>
         <noscript><button class="button">send</button></noscript>
       </form>{{ end }}
       {{ if eq .Data.Kind "login" }}<form class="link-demo" method="post" action="/demo"><button>{{ icon "look" }}<span>Just curious? <strong>Look around with demo runs</strong></span></button></form>{{ end }}

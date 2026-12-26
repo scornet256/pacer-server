@@ -86,7 +86,7 @@ from a newer name.
 `tools/demo/make.py` makes the demo runs, `tools/country/make.py` packs the borders of countries.
 
 ```sh
-go run . import pacer-export.json   # an export from the app
+go run . import pacer-export.json   # an export or a backup (.json.gz) from the app
 go run . login-link                 # to see those runs
 go run .                            # http://localhost:8080
 go test ./... && golangci-lint run

@@ -223,7 +223,7 @@ func importFile(ctx context.Context, s *store.Store, name string, args []string)
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	bundle, err := store.ReadBundle(file)
+	bundle, err := store.ReadBundle(file, 1<<30)
 	if err != nil {
 		return err
 	}

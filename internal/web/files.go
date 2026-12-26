@@ -55,7 +55,7 @@ func (w *server) importRuns(rw http.ResponseWriter, r *http.Request) {
 		_ = file.Close()
 		_ = r.MultipartForm.RemoveAll()
 	}()
-	bundle, err := store.ReadBundle(file)
+	bundle, err := store.ReadBundle(file, most)
 	if err != nil {
 		w.imported(rw, r, store.Imported{}, err)
 		return
@@ -95,7 +95,7 @@ func importProblem(err error) string {
 		return "other"
 	case errors.Is(err, store.ErrOnlyDemo):
 		return "demo"
-	case errors.Is(err, errBroken), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &large):
+	case errors.Is(err, errBroken), errors.Is(err, store.ErrDamaged), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &large):
 		return "broken"
 	case errors.Is(err, store.ErrFull):
 		return "full"
@@ -186,7 +186,7 @@ func (w *server) restored(rw http.ResponseWriter, r *http.Request) (*store.Space
 		_ = file.Close()
 		_ = r.MultipartForm.RemoveAll()
 	}()
-	bundle, err := store.ReadBundle(file)
+	bundle, err := store.ReadBundle(file, maxRestore)
 	if err != nil {
 		return nil, none, err
 	}
