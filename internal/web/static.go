@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 // asset is a static file, ready to be sent.
 type asset struct {
 	kind   string
+	tag    string // changes with the content
 	raw    []byte
 	packed []byte // with gzip, nil when that does not make it smaller
 }
@@ -29,7 +32,8 @@ func static(from fs.FS) (http.Handler, error) {
 		if err != nil {
 			return err
 		}
-		a := asset{kind: mime.TypeByExtension(path.Ext(name)), raw: raw}
+		sum := sha256.Sum256(raw)
+		a := asset{kind: mime.TypeByExtension(path.Ext(name)), tag: hex.EncodeToString(sum[:8]), raw: raw}
 		if a.kind == "" {
 			a.kind = http.DetectContentType(raw)
 		}
@@ -46,20 +50,21 @@ func static(from fs.FS) (http.Handler, error) {
 			return
 		}
 		h := rw.Header()
-		if r.URL.Query().Has("v") {
+		if r.URL.Query().Has("v") || path.Ext(r.URL.Path) == ".woff2" { // a font that changes gets another name
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			h.Set("Cache-Control", "public, max-age=3600")
 		}
 		h.Set("Content-Type", a.kind)
-		body := a.raw
+		tag, body := a.tag, a.raw
 		if a.packed != nil {
 			h.Set("Vary", "Accept-Encoding")
 			if takesGzip(r) {
 				h.Set("Content-Encoding", "gzip")
-				body = a.packed
+				tag, body = a.tag+"-gzip", a.packed
 			}
 		}
+		h.Set("ETag", `"`+tag+`"`)
 		http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(body))
 	}), err
 }

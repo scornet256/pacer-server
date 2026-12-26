@@ -1,4 +1,6 @@
-import { AttributionControl, LngLatBounds, Map as MapView, Marker, NavigationControl } from "./maplibre/maplibre-gl.mjs";
+// with the version of this file, so the browser keeps it until there is another one
+const { AttributionControl, LngLatBounds, Map: MapView, Marker, NavigationControl } =
+  await import(`./maplibre/maplibre-gl.mjs${new URL(import.meta.url).search}`);
 
 const data = JSON.parse(document.getElementById("run-data").textContent);
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

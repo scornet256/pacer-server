@@ -65,3 +65,35 @@ func TestNoListOfFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCaching(t *testing.T) {
+	s := start(t)
+	get := func(path, tag string) (int, http.Header) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("If-None-Match", tag)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode, res.Header
+	}
+	const year, hour = "public, max-age=31536000, immutable", "public, max-age=3600"
+	for path, cache := range map[string]string{
+		"/static/run.js?v=1": year, "/static/run.js": hour, "/static/fonts/maven-pro-var.woff2": year,
+	} {
+		status, h := get(path, "")
+		if got := h.Get("Cache-Control"); status != http.StatusOK || got != cache {
+			t.Errorf("%s: %d, %s", path, status, got)
+		}
+		if status, _ := get(path, h.Get("ETag")); status != http.StatusNotModified {
+			t.Errorf("%s again: %d", path, status)
+		}
+		if status, _ := get(path, `"other"`); status != http.StatusOK {
+			t.Errorf("%s changed: %d", path, status)
+		}
+	}
+}
