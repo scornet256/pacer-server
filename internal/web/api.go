@@ -204,12 +204,12 @@ func (w *server) newcomers(ctx context.Context) (bool, error) {
 }
 
 func (w *server) apiStatus(rw http.ResponseWriter, r *http.Request, p phone) {
-	rows, err := p.Runs(r.Context())
+	runs, err := p.Count(r.Context())
 	if err != nil {
 		apiFail(rw, err)
 		return
 	}
-	answer(rw, http.StatusOK, map[string]any{"server": w.host, "version": w.Version, "runs": len(rows)})
+	answer(rw, http.StatusOK, map[string]any{"server": w.host, "version": w.Version, "runs": runs})
 }
 
 func (w *server) apiUnpair(rw http.ResponseWriter, r *http.Request, p phone) {

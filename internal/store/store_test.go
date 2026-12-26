@@ -107,6 +107,9 @@ func TestTrashIsKeptThirtyDays(t *testing.T) {
 	if runs, err := space.Runs(ctx); err != nil || len(runs) != 1 || runs[0].ID != "kept" {
 		t.Errorf("runs: %+v, %v", runs, err)
 	}
+	if n, err := space.Count(ctx); err != nil || n != 1 {
+		t.Errorf("counted %d, %v", n, err)
+	}
 	var remembered string
 	if err := s.db.QueryRow("SELECT id FROM deleted_runs").Scan(&remembered); err != nil || remembered != "old" {
 		t.Errorf("remembered %q, %v", remembered, err)

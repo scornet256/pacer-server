@@ -268,6 +268,13 @@ func (s *Space) Runs(ctx context.Context) ([]Row, error) {
 	})
 }
 
+// Count tells how many runs are not in the trash.
+func (s *Space) Count(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM runs WHERE space = ? AND trashed IS NULL", s.ID).Scan(&n)
+	return n, err
+}
+
 // DistanceM adds up the distance of all runs.
 func (s *Space) DistanceM(ctx context.Context) (float64, error) {
 	var sum float64

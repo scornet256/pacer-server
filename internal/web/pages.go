@@ -440,13 +440,13 @@ func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	runs, err := w.space(r).Runs(r.Context())
+	runs, err := w.space(r).Count(r.Context())
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
 	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
-		"Runs": len(runs), "Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
+		"Runs": runs, "Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
 	}})
 }
 
