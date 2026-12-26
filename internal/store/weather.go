@@ -20,7 +20,7 @@ func (s *Store) WithoutWeather(ctx context.Context) ([]int64, error) {
 
 // DocumentOf is the document of a run from WithoutWeather.
 func (s *Store) DocumentOf(ctx context.Context, n int64) ([]byte, error) {
-	return document(s.db.QueryRowContext(ctx, "SELECT id, document, name, named FROM runs WHERE n = ?", n))
+	return document(s.db.QueryRowContext(ctx, "SELECT "+documentColumns+" WHERE n = ?", n))
 }
 
 // SetWeather keeps the weather of a run; nil when there is none to be had.

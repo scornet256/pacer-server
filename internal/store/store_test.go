@@ -56,6 +56,11 @@ PRAGMA user_version = 2;`} {
 		if u, err := space.Units(ctx); err != nil || !u.Imperial {
 			t.Errorf("units: %+v, %v", u, err)
 		}
+		var documents string
+		if err := s.db.QueryRow(`SELECT group_concat(id || hex(document) ORDER BY id) FROM documents JOIN runs ON n = run`).
+			Scan(&documents); err != nil || documents != "a00,b00" {
+			t.Errorf("documents: %s, %v", documents, err)
+		}
 		var kept int
 		if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM deleted_runs WHERE space = 1 AND id = 'c')
 			+ (SELECT count(*) FROM settings) + (SELECT count(*) FROM pragma_foreign_key_check)`).Scan(&kept); err != nil || kept != 2 {
@@ -94,10 +99,13 @@ func TestTrashIsKeptThirtyDays(t *testing.T) {
 		"kept": nil, "fresh": now.Add(-29 * day).UnixMilli(), "old": now.Add(-30*day - time.Minute).UnixMilli(),
 	} {
 		if _, err := s.db.Exec(`INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m, duration_s,
-			moving_s, breaks, outline, uploaded, document, trashed) VALUES (?, ?, 1, '', '', 1, 1, 1, 1, 0, '', 1, x'00', ?)`,
+			moving_s, breaks, outline, uploaded, trashed) VALUES (?, ?, 1, '', '', 1, 1, 1, 1, 0, '', 1, ?)`,
 			space.ID, id, trashed); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := s.db.Exec("INSERT INTO documents SELECT n, x'00' FROM runs"); err != nil {
+		t.Fatal(err)
 	}
 	if n, err := s.EraseOld(ctx); err != nil || n != 1 {
 		t.Errorf("erased %d, %v", n, err)
@@ -110,6 +118,10 @@ func TestTrashIsKeptThirtyDays(t *testing.T) {
 	}
 	if n, err := space.Count(ctx); err != nil || n != 1 {
 		t.Errorf("counted %d, %v", n, err)
+	}
+	var documents int
+	if err := s.db.QueryRow("SELECT count(*) FROM documents").Scan(&documents); err != nil || documents != 2 {
+		t.Errorf("%d documents are left, %v", documents, err)
 	}
 	var remembered string
 	if err := s.db.QueryRow("SELECT id FROM deleted_runs").Scan(&remembered); err != nil || remembered != "old" {

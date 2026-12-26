@@ -47,8 +47,8 @@ func (s *Store) NewDemo(ctx context.Context) (*Space, error) {
 func (s *Space) addDemo(ctx context.Context, tx *sql.Tx, r demo.Run) error {
 	var n int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
-		duration_s, moving_s, breaks, outline, uploaded, country, document, demo)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, x'', 1) RETURNING n`,
+		duration_s, moving_s, breaks, outline, uploaded, country, demo)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING n`,
 		s.ID, r.ID, r.StartTime.UnixMilli(), r.Name, r.Schedule, r.Summary.DistanceM, r.Summary.RunDistanceM,
 		r.Summary.DurationS, r.Summary.MovingS, r.Summary.Breaks, r.Outline, time.Now().UnixMilli(), r.Country).Scan(&n); err != nil {
 		return err

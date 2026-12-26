@@ -138,6 +138,11 @@ ALTER TABLE runs ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE runs ADD COLUMN named INTEGER NOT NULL DEFAULT 0;
 -- the code of the country it was in, empty when it was nowhere, NULL when nobody looked yet
 ALTER TABLE runs ADD COLUMN country TEXT;
+`, `
+-- on their own, so that a list does not have to read past them; a demo run has none, it is in the package demo
+CREATE TABLE documents (run INTEGER PRIMARY KEY REFERENCES runs (n) ON DELETE CASCADE, document BLOB NOT NULL) STRICT;
+INSERT INTO documents SELECT n, document FROM runs WHERE length(document) > 0;
+ALTER TABLE runs DROP COLUMN document;
 `}
 
 // Store is the database.
@@ -234,8 +239,8 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 			return ErrDeleted
 		}
 		var size int64
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(length(document)), 0) FROM runs WHERE space = ? AND id <> ?",
-			s.ID, d.ID).Scan(&size); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(length(document)), 0) FROM documents JOIN runs ON n = run
+			WHERE space = ? AND id <> ?`, s.ID, d.ID).Scan(&size); err != nil {
 			return err
 		}
 		most, err := s.most(ctx, tx)
@@ -245,16 +250,20 @@ func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error 
 		if size+int64(packed.Len()) > most {
 			return ErrFull
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
-			duration_s, moving_s, breaks, outline, uploaded, document, demo, named, country)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		var n int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
+			duration_s, moving_s, breaks, outline, uploaded, demo, named, country)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (space, id) DO UPDATE SET start = excluded.start,
 			name = iif(excluded.named >= named, excluded.name, name), named = max(excluded.named, named), schedule = excluded.schedule,
 			distance_m = excluded.distance_m, run_distance_m = excluded.run_distance_m, duration_s = excluded.duration_s,
 			moving_s = excluded.moving_s, breaks = excluded.breaks, outline = excluded.outline,
-			uploaded = excluded.uploaded, document = excluded.document, country = excluded.country`,
+			uploaded = excluded.uploaded, country = excluded.country RETURNING n`,
 			s.ID, d.ID, d.StartTime.UnixMilli(), run.CleanName(d.Name), d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
-			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), packed.Bytes(), d.Demo, d.Named(), where)
+			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), d.Demo, d.Named(), where).Scan(&n); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO documents (run, document) VALUES (?, ?)", n, packed.Bytes())
 		return err
 	})
 }
@@ -295,8 +304,10 @@ func (s *Space) Rename(ctx context.Context, id, name string) error {
 // Document gives a run back exactly as it was sent, apart from a name it got here.
 func (s *Space) Document(ctx context.Context, id string) ([]byte, error) {
 	return document(s.db.QueryRowContext(ctx,
-		"SELECT id, document, name, named FROM runs WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
+		"SELECT "+documentColumns+" WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
 }
+
+const documentColumns = "id, document, name, named FROM runs LEFT JOIN documents ON run = n"
 
 func document(row *sql.Row) ([]byte, error) {
 	var id, name string
