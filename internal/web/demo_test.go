@@ -113,3 +113,16 @@ func TestDemoRunsStayInTheDemo(t *testing.T) {
 		t.Errorf("%d demo runs in a real profile", n)
 	}
 }
+
+// The script of the page stops at the first list that is not there, and then draws no graph at all.
+func TestRunPagesHaveEveryList(t *testing.T) {
+	s := start(t)
+	c, _ := s.look()
+	missing := regexp.MustCompile(`"(bands|pace|t|lat|lon|lines)":null`)
+	for _, id := range s.runIDs(c) {
+		status, text, _ := s.do(c, "GET", "/runs/"+id, "", nil)
+		if found := missing.FindString(text); status != 200 || found != "" {
+			t.Errorf("run %s: %d %s", id, status, found)
+		}
+	}
+}

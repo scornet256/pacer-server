@@ -348,6 +348,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 		Pace:     run.Downsample(d.PaceSeries(), chartPoints),
 		Cadence:  run.Downsample(d.CadenceSeries(), chartPoints),
 		Altitude: run.Downsample(d.AltitudeSeries(), chartPoints),
+		Bands:    []band{}, // a run without walks or breaks has none, and the page counts on a list
 		T:        d.Track.T, Lat: d.Track.Lat, Lon: d.Track.Lon, Lines: d.Lines(),
 	}
 	var intervals []interval
