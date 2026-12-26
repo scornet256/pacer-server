@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -113,5 +114,54 @@ func TestTrashIsKeptThirtyDays(t *testing.T) {
 	var remembered string
 	if err := s.db.QueryRow("SELECT id FROM deleted_runs").Scan(&remembered); err != nil || remembered != "old" {
 		t.Errorf("remembered %q, %v", remembered, err)
+	}
+}
+
+func TestSeenIsKeptPerMinute(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "pacer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx := t.Context()
+	space, err := s.NewSpace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, phone, err := space.AddDevice(ctx, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser, err := space.AddSession(ctx, "browser", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visit := map[string]func() error{
+		"devices":  func() error { _, err := s.DeviceByToken(ctx, phone); return err },
+		"sessions": func() error { _, err := s.SessionByToken(ctx, browser); return err },
+	}
+	for table, visit := range visit {
+		for _, c := range []struct {
+			before time.Duration
+			writes bool
+		}{{10 * time.Second, false}, {2 * time.Minute, true}} {
+			before := time.Now().Add(-c.before).UnixMilli()
+			if _, err := s.db.Exec("UPDATE "+table+" SET seen = ?", before); err != nil {
+				t.Fatal(err)
+			}
+			if err := visit(); err != nil {
+				t.Fatal(err)
+			}
+			var seen int64
+			if err := s.db.QueryRow("SELECT seen FROM " + table).Scan(&seen); err != nil || (seen != before) != c.writes {
+				t.Errorf("%s after %v: written is %v, %v", table, c.before, seen != before, err)
+			}
+		}
+	}
+	if _, err := s.db.Exec("UPDATE sessions SET seen = ?", time.Now().Add(-SessionTTL).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SessionByToken(ctx, browser); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an old login still works: %v", err)
 	}
 }

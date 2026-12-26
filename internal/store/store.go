@@ -42,6 +42,9 @@ const codeTTL = 24 * time.Hour
 // SessionTTL is how long a browser stays logged in without a visit.
 const SessionTTL = 90 * 24 * time.Hour
 
+// seenEvery is how precise the last visit is, so that not every request writes to the disk.
+const seenEvery = time.Minute
+
 // Each entry is one version; never change one that was released, add the next.
 var migrations = []string{`
 CREATE TABLE runs (
@@ -399,9 +402,13 @@ func (s *Space) AddDevice(ctx context.Context, name string) (id int64, token str
 
 // DeviceByToken finds the phone a key belongs to, also one that is away.
 func (s *Store) DeviceByToken(ctx context.Context, token string) (Device, error) {
+	now := time.Now()
 	var d Device
-	err := s.db.QueryRowContext(ctx, "UPDATE devices SET seen = ? WHERE token = ? RETURNING "+deviceColumns,
-		time.Now().UnixMilli(), hash(token)).Scan(d.fields()...)
+	err := s.db.QueryRowContext(ctx, "SELECT "+deviceColumns+" FROM devices WHERE token = ?", hash(token)).Scan(d.fields()...)
+	if err == nil && now.Sub(d.Seen) >= seenEvery {
+		d.Seen = now
+		_, err = s.db.ExecContext(ctx, "UPDATE devices SET seen = ? WHERE id = ?", now.UnixMilli(), d.ID)
+	}
 	return d, known(err)
 }
 
@@ -487,8 +494,12 @@ func (s *Space) AddSession(ctx context.Context, agent string, device int64) (str
 func (s *Store) SessionByToken(ctx context.Context, token string) (Session, error) {
 	now := time.Now()
 	var x Session
-	err := s.db.QueryRowContext(ctx, "UPDATE sessions SET seen = ? WHERE token = ? AND seen > ? RETURNING "+sessionColumns,
-		now.UnixMilli(), hash(token), now.Add(-SessionTTL).UnixMilli()).Scan(x.fields()...)
+	err := s.db.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE token = ? AND seen > ?",
+		hash(token), now.Add(-SessionTTL).UnixMilli()).Scan(x.fields()...)
+	if err == nil && now.Sub(x.Seen) >= seenEvery {
+		x.Seen = now
+		_, err = s.db.ExecContext(ctx, "UPDATE sessions SET seen = ? WHERE id = ?", now.UnixMilli(), x.ID)
+	}
 	return x, known(err)
 }
 
