@@ -1,7 +1,3 @@
-// with the version of this file, so the browser keeps it until there is another one
-const { AttributionControl, LngLatBounds, Map: MapView, Marker, NavigationControl } =
-  await import(`./maplibre/maplibre-gl.mjs${new URL(import.meta.url).search}`);
-
 const data = JSON.parse(document.getElementById("run-data").textContent);
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isLight = () => getComputedStyle(document.documentElement).colorScheme.includes("light");
@@ -10,71 +6,6 @@ const clock = (seconds) => {
   const pad = (n) => String(n).padStart(2, "0");
   return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 };
-
-// ---------- the map ----------
-
-const holder = document.getElementById("map");
-let marker;
-if (holder) {
-  const style = () => `https://tiles.openfreemap.org/styles/${isLight() ? "positron" : "dark"}`;
-  const bounds = new LngLatBounds();
-  data.lines.forEach((l) => l.coords.forEach((c) => bounds.extend(c)));
-  const map = new MapView({
-    container: holder, style: style(), bounds, fitBoundsOptions: { padding: 44 }, attributionControl: false,
-    cooperativeGestures: matchMedia("(pointer: coarse)").matches,
-  });
-  map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-  map.addControl(new AttributionControl({ compact: true }), "bottom-right");
-  // the map in the colours of the palette, instead of its own black or grey
-  const tint = () => {
-    const paint = { background: "--mantle", water: "--surface0", building: "--base", text: "--overlay2" };
-    map.getStyle().layers.forEach(({ id, type, "source-layer": from }) => {
-      if (type === "background") map.setPaintProperty(id, "background-color", color(paint.background));
-      else if (type === "fill" && from === "water") map.setPaintProperty(id, "fill-color", color(paint.water));
-      else if (type === "fill") {
-        map.setPaintProperty(id, "fill-color", color(from === "building" ? paint.building : "--green"));
-        map.setPaintProperty(id, "fill-opacity", from === "building" ? 0.6 : 0.05);
-      } else if (type === "line") {
-        map.setPaintProperty(id, "line-color", color(from === "waterway" ? paint.water : id.includes("casing") ? paint.background : "--surface1"));
-        map.setPaintProperty(id, "line-opacity", 0.7);
-      } else if (type === "symbol") {
-        map.setPaintProperty(id, "text-color", color(paint.text));
-        map.setPaintProperty(id, "text-halo-color", color(paint.background));
-      }
-    });
-  };
-  const route = () => {
-    if (map.getSource("route")) return;
-    map.addSource("route", {
-      type: "geojson",
-      data: {
-        type: "FeatureCollection",
-        features: data.lines.map((l) => ({
-          type: "Feature", properties: { walk: l.type !== "RUN" }, geometry: { type: "LineString", coordinates: l.coords },
-        })),
-      },
-    });
-    const line = (id, paint) => map.addLayer({
-      id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint,
-    });
-    line("route-edge", { "line-color": color("--base"), "line-width": 8 });
-    line("route", { "line-color": ["case", ["get", "walk"], color("--peach"), color("--blue")], "line-width": 4 });
-  };
-  holder.querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open");
-  holder.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-  map.on("style.load", () => { tint(); route(); holder.classList.add("is-ready"); });
-  const pin = (name, at) => {
-    const el = document.createElement("div");
-    el.className = `pin ${name}`;
-    return new Marker({ element: el }).setLngLat(at).addTo(map);
-  };
-  const last = data.t.length - 1;
-  pin("is-end", [data.lon[last], data.lat[last]]);
-  pin("is-start", [data.lon[0], data.lat[0]]);
-  marker = pin("is-here", [data.lon[0], data.lat[0]]);
-  marker.getElement().hidden = true;
-  document.addEventListener("palette", () => map.setStyle(style()));
-}
 
 // ---------- the graphs ----------
 
@@ -215,6 +146,7 @@ charts.forEach((c) => c.draw());
 
 // one moment, shown in every graph and on the map
 let moment = null;
+let marker;
 const showAll = (t) => {
   moment = t;
   charts.forEach((c) => c.show(t));
@@ -243,3 +175,71 @@ addEventListener("resize", () => {
   known = innerWidth;
   charts.forEach((c) => c.draw());
 });
+
+// ---------- the map ----------
+
+// after the graphs, as the library is large
+const holder = document.getElementById("map");
+if (holder) {
+  // with the version of this file, so the browser keeps it until there is another one
+  const { AttributionControl, LngLatBounds, Map: MapView, Marker, NavigationControl } =
+    await import(`./maplibre/maplibre-gl.mjs${new URL(import.meta.url).search}`);
+  const style = () => `https://tiles.openfreemap.org/styles/${isLight() ? "positron" : "dark"}`;
+  const bounds = new LngLatBounds();
+  data.lines.forEach((l) => l.coords.forEach((c) => bounds.extend(c)));
+  const map = new MapView({
+    container: holder, style: style(), bounds, fitBoundsOptions: { padding: 44 }, attributionControl: false,
+    cooperativeGestures: matchMedia("(pointer: coarse)").matches,
+  });
+  map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+  map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+  // the map in the colours of the palette, instead of its own black or grey
+  const tint = () => {
+    const paint = { background: "--mantle", water: "--surface0", building: "--base", text: "--overlay2" };
+    map.getStyle().layers.forEach(({ id, type, "source-layer": from }) => {
+      if (type === "background") map.setPaintProperty(id, "background-color", color(paint.background));
+      else if (type === "fill" && from === "water") map.setPaintProperty(id, "fill-color", color(paint.water));
+      else if (type === "fill") {
+        map.setPaintProperty(id, "fill-color", color(from === "building" ? paint.building : "--green"));
+        map.setPaintProperty(id, "fill-opacity", from === "building" ? 0.6 : 0.05);
+      } else if (type === "line") {
+        map.setPaintProperty(id, "line-color", color(from === "waterway" ? paint.water : id.includes("casing") ? paint.background : "--surface1"));
+        map.setPaintProperty(id, "line-opacity", 0.7);
+      } else if (type === "symbol") {
+        map.setPaintProperty(id, "text-color", color(paint.text));
+        map.setPaintProperty(id, "text-halo-color", color(paint.background));
+      }
+    });
+  };
+  const route = () => {
+    if (map.getSource("route")) return;
+    map.addSource("route", {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: data.lines.map((l) => ({
+          type: "Feature", properties: { walk: l.type !== "RUN" }, geometry: { type: "LineString", coordinates: l.coords },
+        })),
+      },
+    });
+    const line = (id, paint) => map.addLayer({
+      id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint,
+    });
+    line("route-edge", { "line-color": color("--base"), "line-width": 8 });
+    line("route", { "line-color": ["case", ["get", "walk"], color("--peach"), color("--blue")], "line-width": 4 });
+  };
+  holder.querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open");
+  holder.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+  map.on("style.load", () => { tint(); route(); holder.classList.add("is-ready"); });
+  const pin = (name, at) => {
+    const el = document.createElement("div");
+    el.className = `pin ${name}`;
+    return new Marker({ element: el }).setLngLat(at).addTo(map);
+  };
+  const last = data.t.length - 1;
+  pin("is-end", [data.lon[last], data.lat[last]]);
+  pin("is-start", [data.lon[0], data.lat[0]]);
+  marker = pin("is-here", [data.lon[0], data.lat[0]]);
+  document.addEventListener("palette", () => map.setStyle(style()));
+  showAll(moment);
+}

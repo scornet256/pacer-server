@@ -1,4 +1,4 @@
-{{ define "head" }}<link rel="stylesheet" href="/static/maplibre/maplibre-gl.css?v={{ .Assets }}">{{ end }}
+{{ define "head" }}<link rel="stylesheet" href="/static/maplibre/maplibre-gl.css?v={{ .Assets }}">{{ if .Data.HasMap }}<link rel="modulepreload" href="/static/maplibre/maplibre-gl.mjs?v={{ .Assets }}" fetchpriority="low">{{ end }}{{ end }}
 {{ define "layout" }}tiles-run{{ end }}
 {{ define "main" }}
 {{ $r := .Data.Run }}
