@@ -7,6 +7,13 @@ release:
   name_template: "pacer-server - {{ .Version }}"
   # upgrade notes, from the message of the tag
   header: "{{ .TagBody }}"
+  extra_files:
+    - glob: "out/*_sbom.*.json"
+
+# the sboms are in there too
+checksum:
+  extra_files:
+    - glob: "out/*_sbom.*.json"
 
 # before
 before:

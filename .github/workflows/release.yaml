@@ -32,7 +32,7 @@ jobs:
       - name: "Wait for the release"
         run: |
           for _ in $(seq 90); do
-            if curl -fsS "${SOURCE}/${TAG}" -o release.json && jq -e '.draft == false and (.assets | length >= 3)' release.json; then
+            if curl -fsS "${SOURCE}/${TAG}" -o release.json && jq -e '.draft == false and (.assets | length >= 5)' release.json; then
               exit 0
             fi
             sleep 30

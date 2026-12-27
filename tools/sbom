@@ -1,0 +1,25 @@
+#!/bin/sh
+# Writes what is in the program to out/, for people and for grype: tools/sbom [tag]
+set -eu
+cd "$(dirname "$0")/.."
+version="${1:-dev}"
+version="${version#v}"
+inside="$(mktemp -d)"
+mkdir -p out "${inside}/maplibre"
+
+CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${version}" -o "${inside}/pacer-server" .
+
+# the website has a copy of maplibre, that a scanner does not see: its version is in the file
+maplibre="$(sed -n 's|.*/maplibre-gl-js/blob/v\([0-9][0-9.]*\)/.*|\1|p' internal/web/static/maplibre/maplibre-gl.mjs | head -n 1)"
+test -n "${maplibre}"
+printf '{"name":"maplibre-gl","version":"%s","license":"BSD-3-Clause"}\n' "${maplibre}" > "${inside}/maplibre/package.json"
+
+list="out/pacer-server_${version}_sbom"
+syft scan "dir:${inside}" --source-name "pacer-server" --source-version "${version}" \
+  --select-catalogers "+javascript-package-cataloger" \
+  -o "cyclonedx-json=${list}.cyclonedx.json" -o "spdx-json=${list}.spdx.json"
+
+# an empty list has no vulnerabilities either
+for part in "maplibre-gl" "modernc.org/sqlite" "stdlib"; do
+  grep -q "\"${part}\"" "${list}.cyclonedx.json"
+done

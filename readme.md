@@ -15,6 +15,10 @@ Download a release for Linux from [git.simoncor.net](https://git.simoncor.net/go
 [GitHub](https://github.com/scornet256/pacer-server/releases), unpack it and start it. The program needs nothing else on
 the system.
 
+Every release has a list of what is in it (SBOM, as CycloneDX and SPDX). A release is only made when
+[Grype](https://github.com/anchore/grype) finds no known vulnerability in that list. To check a release again later:
+`grype sbom:pacer-server_X.Y.Z_sbom.cyclonedx.json`.
+
 ```sh
 PACER_URL=https://pacer.example.com ./pacer-server
 ```
