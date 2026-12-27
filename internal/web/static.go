@@ -50,7 +50,7 @@ func static(from fs.FS) (http.Handler, error) {
 			return
 		}
 		h := rw.Header()
-		if r.URL.Query().Has("v") || path.Ext(r.URL.Path) == ".woff2" { // a font that changes gets another name
+		if r.URL.Query().Has("v") || strings.HasPrefix(r.RequestURI, "/static/at/") || path.Ext(r.URL.Path) == ".woff2" { // a font that changes gets another name
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			h.Set("Cache-Control", "public, max-age=3600")

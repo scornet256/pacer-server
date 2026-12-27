@@ -11,7 +11,7 @@ import (
 
 func TestCompressed(t *testing.T) {
 	s := start(t)
-	handler, err := New(Config{BaseURL: "http://pacer.test"}, s.store)
+	handler, err := New(Config{BaseURL: "https://pacer.test"}, s.store)
 	if err != nil {
 		t.Fatal(err)
 	}

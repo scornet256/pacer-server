@@ -1,4 +1,4 @@
-// Package run reads the app's run documents (pacer.run/v1) and works out what the website shows of them.
+// Package run reads the open part of the runs that phones send, and works out what the website shows of them.
 package run
 
 import (
@@ -6,11 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 )
 
-// Schema is the only format the server takes; additive changes keep it, see docs/sync.md in the app's repo.
-const Schema = "pacer.run/v1"
+// The formats of a run. The first is a whole one, as the server has them from before routes were sealed; the second is
+// without all that tells a place, see docs/encryption.md.
+const (
+	Whole = "pacer.run/v1"
+	Open  = "pacer.run/v2"
+)
 
 // The kinds of segment.
 const (
@@ -19,13 +24,12 @@ const (
 	Stand = "STAND"
 )
 
-// Document is one run as the app sends it.
+// Document is one run.
 type Document struct {
 	Schema    string    `json:"schema"`
 	ID        string    `json:"id"`
 	StartTime time.Time `json:"startTime"`
 	EndTime   time.Time `json:"endTime"`
-	Name      string    `json:"name"`
 	NamedAt   time.Time `json:"namedAt"` // when the user chose the name, so the last choice wins
 	Demo      bool      `json:"demo"`
 	Schedule  string    `json:"schedule"`
@@ -65,11 +69,10 @@ type Track struct {
 	T          []int64    `json:"t"`
 	Lat        []float64  `json:"lat"`
 	Lon        []float64  `json:"lon"`
-	AccuracyM  []float64  `json:"accuracyM"`
 	SpeedMps   []float64  `json:"speedMps"`
 	Segment    []int      `json:"segment"`
-	AltitudeM  []*float64 `json:"altitudeM"`
 	CadenceSpm []*float64 `json:"cadenceSpm"`
+	DistanceM  []float64  `json:"distanceM"` // since the start; only when there are no positions
 }
 
 // Plan is the interval schedule the run followed.
@@ -93,7 +96,7 @@ func Parse(raw []byte) (*Document, error) {
 		return nil, fmt.Errorf("not a run document: %w", err)
 	}
 	switch {
-	case d.Schema != Schema:
+	case d.Schema != Whole && d.Schema != Open:
 		return nil, fmt.Errorf("unknown schema %q", d.Schema)
 	case !ValidID(d.ID):
 		return nil, errors.New("the run id is not a uuid")
@@ -101,22 +104,26 @@ func Parse(raw []byte) (*Document, error) {
 		return nil, errors.New("the run ends before it starts")
 	}
 	n := len(d.Track.T)
-	for _, size := range []int{
-		len(d.Track.Lat), len(d.Track.Lon), len(d.Track.AccuracyM), len(d.Track.SpeedMps), len(d.Track.Segment),
-	} {
+	sizes := []int{len(d.Track.SpeedMps), len(d.Track.Segment)}
+	if d.Schema == Whole {
+		sizes = append(sizes, len(d.Track.Lat), len(d.Track.Lon))
+	} else {
+		sizes = append(sizes, len(d.Track.DistanceM))
+	}
+	for _, size := range sizes {
 		if size != n {
 			return nil, errors.New("the track columns differ in length")
 		}
 	}
-	if d.Track.AltitudeM != nil && len(d.Track.AltitudeM) != n || d.Track.CadenceSpm != nil && len(d.Track.CadenceSpm) != n {
+	if d.Track.CadenceSpm != nil && len(d.Track.CadenceSpm) != n {
 		return nil, errors.New("the track columns differ in length")
 	}
 	for i := range n {
-		if d.Track.Lat[i] < -90 || d.Track.Lat[i] > 90 || d.Track.Lon[i] < -180 || d.Track.Lon[i] > 180 {
-			return nil, errors.New("a position is not on earth")
-		}
 		if i > 0 && d.Track.T[i] < d.Track.T[i-1] {
 			return nil, errors.New("the track goes back in time")
+		}
+		if i > 0 && d.Track.DistanceM != nil && d.Track.DistanceM[i] < d.Track.DistanceM[i-1] {
+			return nil, errors.New("the distance goes back")
 		}
 	}
 	for _, s := range d.Segments {
@@ -125,4 +132,27 @@ func Parse(raw []byte) (*Document, error) {
 		}
 	}
 	return &d, nil
+}
+
+// ParseOpen reads the part that a phone or browser leaves open, and refuses one that tells more than it should.
+func ParseOpen(raw []byte) (*Document, error) {
+	d, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var all, track map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(all["track"], &track); err != nil {
+		return nil, err
+	}
+	if d.Schema != Open || holds(all, placeFields) || holds(track, routeFields) {
+		return nil, errors.New("this run is not sealed")
+	}
+	return d, nil
+}
+
+func holds(fields map[string]json.RawMessage, names []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { _, found := fields[name]; return found })
 }

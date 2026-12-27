@@ -1,4 +1,4 @@
-{{ define "head" }}<link rel="stylesheet" href="/static/maplibre/maplibre-gl.css?v={{ .Assets }}">{{ if .Data.HasMap }}<link rel="modulepreload" href="/static/maplibre/maplibre-gl.mjs?v={{ .Assets }}" fetchpriority="low">{{ end }}{{ end }}
+{{ define "head" }}<link rel="stylesheet" href="/static/maplibre/maplibre-gl.css?v={{ .Assets }}">{{ if .Data.HasMap }}<link rel="modulepreload" href="/static/at/{{ .Assets }}/maplibre/maplibre-gl.mjs" fetchpriority="low">{{ end }}{{ end }}
 {{ define "layout" }}tiles-run{{ end }}
 {{ define "main" }}
 {{ $r := .Data.Run }}
@@ -6,14 +6,15 @@
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span>{{ template "demo" $r.Demo }}</div>
   <details class="rename" data-rename>
     <summary title="rename"><h1 class="show-title">{{ .Title }}</h1>{{ icon "pencil" }}<span class="sr">rename</span></summary>
-    <form method="post" action="/runs/{{ $r.ID }}/name">
+    <form method="post" action="/runs/{{ $r.ID }}/place">
       <label for="name">git commit <span class="flag">--amend -m</span></label>
-      <input id="name" name="name" value="{{ $r.Name }}" maxlength="{{ .Data.MaxName }}" placeholder="{{ .Data.Plan }}" autocomplete="off" enterkeyhint="done">
+      <input id="name" name="name" maxlength="100" placeholder="{{ .Data.Plan }}" autocomplete="off" enterkeyhint="done">
       <button class="button is-primary">save</button>
+      <p class="k-red" role="alert"></p>
     </form>
   </details>
-  <p class="show-role run-when"><span>{{ template "country" .Data.Country }}{{ $.U.Title $r.StartTime }}</span><span>{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }}</span>{{ if and $r.Name $r.Schedule }}<span>{{ $r.Schedule }}</span>{{ end }}</p>
-  {{ with .Data.Weather }}<p class="weather"><span class="weather-icon" aria-hidden="true">{{ .Emoji }}</span>{{ .Words }}<span>{{ $.U.Temp . }}</span><span title="wind from the {{ .Compass }}">wind {{ $.U.Wind .WindK }} <svg class="wind" viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate({{ .Arrow }} 12 12)" d="M12 21V4M5 11l7-7 7 7"/></svg></span></p>{{ end }}
+  <p class="show-role run-when"><span>{{ template "country" }}{{ $.U.Title $r.StartTime }}</span><span>{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }}</span>{{ with $r.Schedule }}<span data-schedule hidden>{{ . }}</span>{{ end }}</p>
+  <p class="weather" data-weather hidden><span class="weather-icon" aria-hidden="true" data-emoji></span><span data-words></span><span data-temperature></span><span data-from>wind <span data-wind></span> <svg class="wind" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4M5 11l7-7 7 7"/></svg></span></p>
   <dl class="stats">
     <div class="is-main"><dt>distance</dt><dd>{{ $.U.Distance $r.Summary.DistanceM }} <small>{{ $.U.Unit }}</small></dd></div>
     <div class="is-main"><dt>time</dt><dd>{{ clock $r.Summary.DurationS }}</dd></div>
@@ -37,8 +38,8 @@
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer plot <span class="flag">--all</span></span></div>
   <div class="chart" data-series="pace" data-title="{{ if $.U.Speed }}Speed{{ else }}Pace{{ end }}" data-unit="{{ $.U.PaceUnit }}" data-summary="{{ $.U.Pace .Data.PaceS }} {{ $.U.PaceUnit }}"></div>
   {{ if .Data.Chart.Cadence }}<div class="chart" data-series="cadence" data-title="Cadence" data-unit="spm" data-summary="{{ printf "%.0f" .Data.Cadence }} spm"></div>{{ end }}
-  {{ if .Data.Chart.Altitude }}<div class="chart" data-series="altitude" data-title="Elevation" data-unit="{{ $.U.Short }}"></div>{{ end }}
-  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect some drift.{{ end }}{{ if .Data.Weather }} Weather by <a href="https://open-meteo.com" rel="noreferrer">Open-Meteo</a>.{{ end }}</p>
+  <div class="chart" data-series="altitude" data-title="Elevation" data-unit="{{ $.U.Short }}"></div>
+  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect some drift.{{ end }}<span data-weather-by hidden> Weather by <a href="https://open-meteo.com" rel="noreferrer">Open-Meteo</a>.</span></p>
 </section>
 
 <div class="t-tables">
@@ -63,10 +64,12 @@
     </table>
   </section>
   <section class="block actions">
-    <a class="button" href="/runs/{{ $r.ID }}/download">download JSON</a>
+    <button class="button" type="button" data-download="{{ $r.ID }}">download JSON</button>
+    <p class="k-red" role="alert" data-said hidden></p>
     <form method="post" action="/runs/trash"><input type="hidden" name="run" value="{{ $r.ID }}"><button class="button is-danger">move to trash</button></form>
   </section>
 </div>
 <script type="application/json" id="run-data">{{ .Data.Chart }}</script>
-<script type="module" src="/static/run.js?v={{ .Assets }}"></script>
+<script type="module" src="/static/at/{{ .Assets }}/run.js"></script>
+<script type="module" src="/static/at/{{ .Assets }}/files.js"></script>
 {{ end }}

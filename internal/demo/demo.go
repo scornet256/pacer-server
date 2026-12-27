@@ -10,10 +10,12 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/run"
+	"git.simoncor.net/golang/pacer-server/internal/seal"
 )
 
 //go:embed runs.json.gz
@@ -22,21 +24,27 @@ var file []byte
 // ErrUnknown is for an id that is not of a demo run.
 var ErrUnknown = errors.New("not a demo run")
 
+// Code is the recovery code of every demo. It is no secret, and neither are these runs.
+const Code = "DEM0-DEM0-DEM0-DEM0-DEM0-DEM0-D17X"
+
+// Key seals the demo runs, so that they work as everyone's do.
+var Key = sync.OnceValues(func() (*seal.Key, error) { return seal.New(Code) })
+
+// The countries of the runs in the file, in the same order.
+const countries = "NL NL NL NL IN NL MA SG NL NL JP KR CN NL NL ES NL NL FR NL NL US GB NL NL TR US US NL GR DK PT NL NL IS NL NL NL AU NZ NL NL CA NL NL NL NL NL DE NL NL MX NL NL US US NL NL ZA KE BR AR US NL NL NL"
+
 // Run is a demo run, moved to the year in its id.
 type Run struct {
 	*run.Document // without the track and the segments
 
-	Outline string
-	Country string
-	Weather string // as it is stored
+	Place []byte // sealed
 }
 
 type original struct {
 	raw     []byte
 	doc     run.Document
-	outline string
 	country string
-	weather string
+	place   []byte
 }
 
 type year struct {
@@ -57,22 +65,20 @@ var load = sync.OnceValues(func() (*year, error) {
 		return nil, err
 	}
 	y := &year{number: all.Year}
-	for _, raw := range all.Runs {
+	where := strings.Fields(countries)
+	if len(where) != len(all.Runs) {
+		return nil, errors.New("not every demo run has a country")
+	}
+	for i, raw := range all.Runs {
 		doc, err := run.Parse(raw)
 		if err != nil {
 			return nil, err
 		}
-		var more struct {
-			Weather json.RawMessage `json:"weather"`
-		}
-		if err := json.Unmarshal(raw, &more); err != nil {
-			return nil, err
-		}
-		where, err := doc.Country()
+		parts, err := run.Divide(raw, where[i])
 		if err != nil {
 			return nil, err
 		}
-		o := original{raw: raw, country: where, doc: *doc, outline: doc.Outline(), weather: string(more.Weather)}
+		o := original{raw: raw, country: where[i], doc: *doc, place: parts.Place}
 		o.doc.Track = run.Track{}
 		y.runs = append(y.runs, o)
 	}
@@ -91,7 +97,9 @@ func Runs(now time.Time) ([]Run, error) {
 		for y.runs[i].doc.EndTime.Add(y.to(number)).After(now) {
 			number--
 		}
-		runs[i] = y.run(&y.runs[i], number)
+		if runs[i], err = y.run(&y.runs[i], number); err != nil {
+			return nil, err
+		}
 	}
 	return runs, nil
 }
@@ -102,25 +110,42 @@ func Find(id string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	return y.run(o, number), nil
+	return y.run(o, number)
 }
 
 var moment = regexp.MustCompile(`"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"`)
 
-// Document is the whole run with this id, as the app would have sent it.
-func Document(id string) ([]byte, error) {
+// Sealed gives the open part of the run with this id, and its sealed route.
+func Sealed(id string) (open, route []byte, err error) {
+	raw, where, err := document(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	parts, err := run.Divide(raw, where)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := Key()
+	if err != nil {
+		return nil, nil, err
+	}
+	route, err = key.Seal("route", id, parts.Route)
+	return parts.Open, route, err
+}
+
+func document(id string) (raw []byte, country string, err error) {
 	y, o, number, err := find(id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	raw := bytes.Replace(o.raw, []byte(o.doc.ID), []byte(id), 1)
+	raw = bytes.Replace(o.raw, []byte(o.doc.ID), []byte(id), 1)
 	return moment.ReplaceAllFunc(raw, func(text []byte) []byte {
 		at, err := time.Parse(`"`+time.RFC3339+`"`, string(text))
 		if err != nil {
 			return text
 		}
 		return []byte(at.Add(y.to(number)).Format(`"` + time.RFC3339 + `"`))
-	}), nil
+	}), o.country, nil
 }
 
 // The second part of an id is the year.
@@ -155,11 +180,16 @@ func firstWeek(number int) time.Time {
 	return day.AddDate(0, 0, -(int(day.Weekday())+6)%7)
 }
 
-func (y *year) run(o *original, number int) Run {
+func (y *year) run(o *original, number int) (Run, error) {
 	doc := o.doc
 	doc.ID = withYear(doc.ID, number)
 	doc.StartTime = doc.StartTime.Add(y.to(number))
 	doc.EndTime = doc.EndTime.Add(y.to(number))
 	doc.Segments = nil // these still have the times of the original
-	return Run{Document: &doc, Outline: o.outline, Country: o.country, Weather: o.weather}
+	key, err := Key()
+	if err != nil {
+		return Run{}, err
+	}
+	place, err := key.Seal("place", doc.ID, o.place)
+	return Run{Document: &doc, Place: place}, err
 }

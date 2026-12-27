@@ -1,10 +1,13 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
 	"testing"
+
+	"git.simoncor.net/golang/pacer-server/internal/demo"
 )
 
 func (s *site) look() (*http.Client, string) {
@@ -35,8 +38,8 @@ func TestDemoIsOfOneVisitor(t *testing.T) {
 	if len(all) < 55 {
 		t.Fatalf("%d runs", len(all))
 	}
-	if status, text, _ := s.do(a, "GET", "/runs/"+all[0], "", nil); status != 200 || !strings.Contains(text, `class="weather"`) {
-		t.Errorf("a demo run: %d, or it has no weather", status)
+	if status, text, _ := s.do(a, "GET", "/runs/"+all[0], "", nil); status != 200 || !strings.Contains(text, `data-code="`+demo.Code) {
+		t.Errorf("a demo run: %d, or the browser gets no key", status)
 	}
 
 	// Everything works, and only for this visitor.
@@ -50,8 +53,10 @@ func TestDemoIsOfOneVisitor(t *testing.T) {
 	if n := len(s.runIDs(b)); n != len(all) {
 		t.Errorf("another visitor has %d runs", n)
 	}
-	body, kind := s.form("file", export)
-	if _, text, _ := s.do(a, "POST", "/settings/import", "", body, "Content-Type", kind); !strings.Contains(text, "1 imported") {
+	if strings.Count(export, `"pacer.sealed/v1"`) != len(all) {
+		t.Error("not every run is in the export")
+	}
+	if _, want := s.json(a, "/settings/import", "", map[string]any{"ids": all}); want["back"] != 1.0 || want["known"] != float64(len(all)-1) {
 		t.Error("the deleted run did not come back from the export")
 	}
 	if status, _, _ := s.do(a, "GET", "/runs/"+all[0], "", nil); status != 200 {
@@ -79,9 +84,6 @@ func TestDemoIsNoProfile(t *testing.T) {
 	if err != nil || len(spaces) != 0 {
 		t.Errorf("%d spaces: %v", len(spaces), err)
 	}
-	if waiting, err := s.store.WithoutWeather(t.Context()); err != nil || len(waiting) != 0 {
-		t.Errorf("%d demo runs wait for weather: %v", len(waiting), err)
-	}
 
 	// A demo cannot get a phone, but the phone can log this browser in to runs of its own.
 	if _, _, at := s.do(c, "GET", "/settings/pair", "", nil); at != "/login" {
@@ -99,18 +101,31 @@ func TestDemoIsNoProfile(t *testing.T) {
 func TestDemoRunsStayInTheDemo(t *testing.T) {
 	s := start(t)
 	c, _ := s.look()
-	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
-	body, kind := s.form("file", export)
-	if _, text, at := s.do(s.browser(), "POST", "/restore", "", body, "Content-Type", kind); at != "/login" || !strings.Contains(text, "only demo runs") {
-		t.Errorf("a profile made of demo runs, at %s", at)
-	}
+	id := s.runIDs(c)[0]
+	_, run, _ := s.do(c, "GET", "/runs/"+id+"/sealed", "", nil)
 	own := s.browser()
 	s.enter(own)
-	if _, text, _ := s.do(own, "POST", "/settings/import", "", body, "Content-Type", kind); !strings.Contains(text, "Demo runs were left out") {
-		t.Error("nothing said about the demo runs")
+	if status, text, _ := s.do(own, "PUT", "/settings/import/"+id, "", []byte(run)); status != 422 {
+		t.Errorf("a demo run in a real profile: %d %s", status, text)
 	}
-	if n := len(s.runIDs(own)); n != 0 {
-		t.Errorf("%d demo runs in a real profile", n)
+}
+
+func TestRenameInADemo(t *testing.T) {
+	s := start(t)
+	c, _ := s.look()
+	all := s.runIDs(c)
+	var other struct{ Place []byte }
+	_, text, _ := s.do(c, "GET", "/runs/"+all[1]+"/sealed", "", nil)
+	if err := json.Unmarshal([]byte(text), &other); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := s.json(c, "/runs/"+all[0]+"/place", "", other); status != 204 {
+		t.Errorf("renaming: %d", status)
+	}
+	stranger := s.browser()
+	s.enter(stranger)
+	if status, _ := s.json(stranger, "/runs/"+all[0]+"/place", "", other); status != 404 {
+		t.Errorf("renaming a run of someone else: %d", status)
 	}
 }
 
@@ -118,7 +133,7 @@ func TestDemoRunsStayInTheDemo(t *testing.T) {
 func TestRunPagesHaveEveryList(t *testing.T) {
 	s := start(t)
 	c, _ := s.look()
-	missing := regexp.MustCompile(`"(bands|pace|t|lat|lon|lines)":null`)
+	missing := regexp.MustCompile(`"(bands|pace|t|segment|kinds|place|route)":null`)
 	for _, id := range s.runIDs(c) {
 		status, text, _ := s.do(c, "GET", "/runs/"+id, "", nil)
 		if found := missing.FindString(text); status != 200 || found != "" {

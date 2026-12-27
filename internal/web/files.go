@@ -1,112 +1,89 @@
 package web
 
 import (
-	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
+	"git.simoncor.net/golang/pacer-server/internal/run"
 	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
-const (
-	maxImport  = 256 << 20 // a thousand runs or so
-	maxRestore = 64 << 20  // from someone who is not logged in
-)
-
-func (w *server) added() {
-	if w.Added != nil {
-		w.Added()
-	}
-}
+// A backup file is readable, and the server is not to see what tells a place. So files.js opens and makes them, in the
+// browser; here is what it needs for that.
 
 func (w *server) export(rw http.ResponseWriter, r *http.Request) {
-	name := "pacer-runs-" + time.Now().In(w.Zone).Format(time.DateOnly) + ".json"
 	rw.Header().Set("Content-Type", "application/json")
-	rw.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	if err := w.space(r).Export(r.Context(), rw, w.Version); err != nil {
-		// Part of the file is out already: breaking off is the only way to say it is not whole.
+		// Part of it is out already: breaking off is the only way to say it is not whole.
 		slog.Error("export failed", "error", err)
 		panic(http.ErrAbortHandler)
 	}
 }
 
-func (w *server) importRuns(rw http.ResponseWriter, r *http.Request) {
-	most := int64(maxImport)
-	if login(r).Demo { // that is a stranger too
-		if !w.restoring.TryLock() {
-			w.imported(rw, r, store.Imported{}, store.ErrBusy)
-			return
-		}
-		defer w.restoring.Unlock()
-		most = maxRestore
+// prepareImport hears which runs are in a file, and tells which of those it wants.
+func (w *server) prepareImport(rw http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(rw, r.Body, maxChoice)
+	var body struct {
+		IDs   []string        `json:"ids"`
+		Units json.RawMessage `json:"units"`
 	}
-	r.Body = http.MaxBytesReader(rw, r.Body, most)
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		w.imported(rw, r, store.Imported{}, errBroken)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		problem(rw, http.StatusBadRequest, "bad_request", "that is not a list of runs")
 		return
 	}
-	defer func() {
-		_ = file.Close()
-		_ = r.MultipartForm.RemoveAll()
-	}()
-	bundle, err := store.ReadBundle(file, most)
-	if err != nil {
-		w.imported(rw, r, store.Imported{}, err)
-		return
-	}
-	done, err := w.space(r).Import(r.Context(), bundle)
-	w.imported(rw, r, done, err)
-}
-
-var errBroken = errors.New("the file did not arrive whole")
-
-// imported goes to the settings, which tell how it went.
-func (w *server) imported(rw http.ResponseWriter, r *http.Request, done store.Imported, err error) {
-	if done.Added > 0 {
-		w.added()
-	}
-	result := fmt.Sprintf("%d.%d.%d", done.Added, done.Known, done.Refused)
-	if done.Units {
-		result += ".units"
-	}
-	if done.Demo > 0 {
-		result += ".demo"
-	}
-	if err != nil {
-		if result = importProblem(err); result == "" {
-			w.fail(rw, r, err)
+	for _, id := range body.IDs {
+		if !run.ValidID(id) {
+			problem(rw, http.StatusUnprocessableEntity, "bad_run", "that is not the id of a run")
 			return
 		}
 	}
-	http.Redirect(rw, r, "/settings?import="+result, http.StatusSeeOther)
+	want, err := w.space(r).Import(r.Context(), body.IDs, body.Units)
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	answer(rw, http.StatusOK, want)
 }
 
-// importProblem is a word for what is wrong with a file, empty when it is not the file.
-func importProblem(err error) string {
-	var large *http.MaxBytesError
-	switch {
-	case errors.Is(err, store.ErrNotPacer):
-		return "other"
-	case errors.Is(err, store.ErrOnlyDemo):
-		return "demo"
-	case errors.Is(err, errBroken), errors.Is(err, store.ErrDamaged), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &large):
-		return "broken"
-	case errors.Is(err, store.ErrFull):
-		return "full"
-	case errors.Is(err, store.ErrBusy):
-		return "busy"
-	default:
-		return ""
+func (w *server) importRun(rw http.ResponseWriter, r *http.Request) {
+	if x := sealed(rw, r); x != nil {
+		done(rw, w.space(r).SaveRun(r.Context(), x))
 	}
 }
 
-// importMessage is the text for the result that imported puts in the address.
+// sealedRun gives a run to the browser, for a file with only that one.
+func (w *server) sealedRun(rw http.ResponseWriter, r *http.Request) {
+	x, err := w.space(r).Run(r.Context(), r.PathValue("id"))
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	answer(rw, http.StatusOK, x)
+}
+
+// place takes the box with another name in it.
+func (w *server) place(rw http.ResponseWriter, r *http.Request) {
+	body, ok := small[struct {
+		Place []byte `json:"place"`
+	}](rw, r)
+	if ok {
+		done(rw, w.space(r).SetPlace(r.Context(), r.PathValue("id"), body.Place))
+	}
+}
+
+func done(rw http.ResponseWriter, err error) {
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	rw.WriteHeader(http.StatusNoContent)
+}
+
+// importMessage is the text for the result that files.js puts in the address.
 func importMessage(result string) string {
 	switch result {
 	case "":
@@ -116,7 +93,7 @@ func importMessage(result string) string {
 	case "demo":
 		return "That file has only demo runs. To see those, look around with the demo."
 	case "broken":
-		return "That file did not arrive whole, or is too large."
+		return "That file is damaged, or did not arrive whole."
 	case "full":
 		return "There is no room for all of these runs."
 	case "busy":
@@ -124,16 +101,16 @@ func importMessage(result string) string {
 	}
 	result, demo := strings.CutSuffix(result, ".demo")
 	result, units := strings.CutSuffix(result, ".units")
-	var done store.Imported
-	if n, err := fmt.Sscanf(result, "%d.%d.%d", &done.Added, &done.Known, &done.Refused); n != 3 || err != nil {
+	var added, known, refused int
+	if n, err := fmt.Sscanf(result, "%d.%d.%d", &added, &known, &refused); n != 3 || err != nil {
 		return ""
 	}
-	parts := []string{fmt.Sprintf("%d imported", done.Added)}
-	if done.Known > 0 {
-		parts = append(parts, fmt.Sprintf("%d already here", done.Known))
+	parts := []string{fmt.Sprintf("%d imported", added)}
+	if known > 0 {
+		parts = append(parts, fmt.Sprintf("%d already here", known))
 	}
-	if done.Refused > 0 {
-		parts = append(parts, fmt.Sprintf("%d could not be read", done.Refused))
+	if refused > 0 {
+		parts = append(parts, fmt.Sprintf("%d could not be read", refused))
 	}
 	message := "Runs: " + strings.Join(parts, ", ") + "."
 	if units {
@@ -145,62 +122,38 @@ func importMessage(result string) string {
 	return message
 }
 
-// restore is for who has a file but no phone: it makes a space with those runs, and logs the browser in to it. This is
-// open to everyone, so nothing is stored before the file turns out to have runs.
+// restore is for who has a file but no phone: it makes a profile for the key that the browser made, and logs it in. The
+// browser looks first whether there are runs in the file.
 func (w *server) restore(rw http.ResponseWriter, r *http.Request) {
-	if found := w.session(r); found.ID != 0 && !found.Demo {
-		http.Redirect(rw, r, "/settings", http.StatusSeeOther)
+	body, ok := small[struct {
+		Proof string `json:"proof"`
+	}](rw, r)
+	if !ok {
 		return
 	}
-	space, done, err := w.restored(rw, r)
+	if !isProof(body.Proof) {
+		problem(rw, http.StatusBadRequest, "bad_request", "that is not a proof")
+		return
+	}
+	open, err := w.newcomers(r.Context())
+	if err == nil && !open {
+		err = store.ErrBusy
+	}
+	var space *store.Space
 	if err == nil {
+		space, err = w.store.NewSpace(r.Context())
+	}
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	if err = space.SetProof(r.Context(), body.Proof); err == nil {
 		err = w.startSession(rw, r, space.ID, 0)
 	}
 	if err != nil {
-		problem := importProblem(err)
-		if problem == "" {
-			w.fail(rw, r, err)
-			return
-		}
-		http.Redirect(rw, r, "/login?import="+problem, http.StatusSeeOther)
+		apiFail(rw, errors.Join(err, space.Remove(r.Context())))
 		return
 	}
-	slog.Info("profile made from a file", "profile", space.ID, "runs", done.Added)
-	w.imported(rw, r, done, nil)
-}
-
-func (w *server) restored(rw http.ResponseWriter, r *http.Request) (*store.Space, store.Imported, error) {
-	var none store.Imported
-	if open, err := w.newcomers(r.Context()); err != nil {
-		return nil, none, err
-	} else if !open || !w.restoring.TryLock() {
-		return nil, none, store.ErrBusy
-	}
-	defer w.restoring.Unlock()
-	r.Body = http.MaxBytesReader(rw, r.Body, maxRestore)
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		return nil, none, errBroken
-	}
-	defer func() {
-		_ = file.Close()
-		_ = r.MultipartForm.RemoveAll()
-	}()
-	bundle, err := store.ReadBundle(file, maxRestore)
-	if err != nil {
-		return nil, none, err
-	}
-	if err := bundle.HasRuns(); err != nil {
-		return nil, none, err
-	}
-	space, err := w.store.NewSpace(r.Context())
-	if err != nil {
-		return nil, none, err
-	}
-	done, err := space.Import(r.Context(), bundle)
-	if err != nil {
-		// Not on the request: that may be what ended.
-		return nil, none, errors.Join(err, space.Remove(context.WithoutCancel(r.Context())))
-	}
-	return space, done, nil
+	slog.Info("profile made for a file", "profile", space.ID)
+	rw.WriteHeader(http.StatusNoContent)
 }

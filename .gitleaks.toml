@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "made-up keys that the app and the website are both tested with"
+paths = [
+  '''^internal/web/testdata/lock-example\.json$''',
+]

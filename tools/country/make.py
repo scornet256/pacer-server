@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Packs the borders of all countries, for the flags next to runs.
 
-usage: make.py ne_10m_admin_0_countries.geojson   (writes internal/country/borders.bin.gz)
+usage: make.py ne_10m_admin_0_countries.geojson   (writes internal/web/static/borders/borders.bin.gz)
 
 The borders are of Natural Earth (public domain, naturalearthdata.com), version 5.1.2. They are simplified to some 400 m.
 Per country: the code, the name, and its rings as steps of 1/500 degree. Every number is a varint, steps are zigzag.
@@ -80,7 +80,7 @@ def main():
             for a, b in ring:
                 out.append(step(a - x) + step(b - y))
                 x, y = a, b
-    target = pathlib.Path(__file__).parent / "../../internal/country/borders.bin.gz"
+    target = pathlib.Path(__file__).parent / "../../internal/web/static/borders/borders.bin.gz"
     target.write_bytes(gzip.compress(b"".join(out), 9, mtime=0))
     print(points, "points,", target.stat().st_size // 1024, "kB")
 

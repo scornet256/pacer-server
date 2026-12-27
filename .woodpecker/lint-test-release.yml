@@ -37,10 +37,24 @@ steps:
           - "pull_request"
           - "tag"
 
+  - name: "testing-js"
+    # renovate: datasource=docker depName=docker.io/library/node
+    image: "cr.simoncor.net/dockerhub/library/node:24-alpine"
+    depends_on:
+      - "linting"
+    commands:
+      - "node --test internal/web/testjs/*.test.js"
+    when:
+      - event:
+          - "push"
+          - "pull_request"
+          - "tag"
+
   - name: "releasing"
     image: "cr.simoncor.net/dockerhub/goreleaser/goreleaser:v2.20.7"
     depends_on:
       - "testing"
+      - "testing-js"
     environment:
       GITEA_TOKEN:
         from_secret: "goreleaser_forgejo_token"

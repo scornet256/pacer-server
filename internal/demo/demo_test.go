@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/run"
+	"git.simoncor.net/golang/pacer-server/internal/seal"
 )
 
 func TestRunsFollowTheCalendar(t *testing.T) {
@@ -26,9 +27,9 @@ func TestRunsFollowTheCalendar(t *testing.T) {
 			weeks[week]++
 			ids[r.ID] = true
 			if age := now.Sub(r.EndTime); age < 0 || age > 372*24*time.Hour {
-				t.Errorf("%s: %s %s is %s ago", text, r.ID, r.Name, age)
+				t.Errorf("%s: %s %s is %s ago", text, r.ID, r.Schedule, age)
 			}
-			if r.Name == "New York City Marathon" && r.StartTime.Weekday() != time.Sunday {
+			if r.Summary.DistanceM > 42_000 && r.StartTime.Weekday() != time.Sunday {
 				t.Errorf("the marathon is on a %s", r.StartTime.Weekday())
 			}
 		}
@@ -49,21 +50,21 @@ func TestDocumentMatchesTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range runs {
-		raw, err := Document(r.ID)
+		raw, route, err := Sealed(r.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := run.Parse(raw)
+		d, err := run.ParseOpen(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
 		last := d.Segments[len(d.Segments)-1]
-		if d.ID != r.ID || !d.StartTime.Equal(r.StartTime) || !last.EndTime.Equal(r.EndTime) || !d.Demo {
+		if d.ID != r.ID || !d.StartTime.Equal(r.StartTime) || !last.EndTime.Equal(r.EndTime) || !d.Demo || !seal.Valid(route) || !seal.Valid(r.Place) {
 			t.Errorf("%s is not the same run in the list", r.ID)
 		}
 	}
 	for _, id := range []string{"", "x", "00000000-2026-4000-a000-000000000000", "00000000-abcd-4000-a000-000000000000"} {
-		if _, err := Document(id); err == nil {
+		if _, _, err := Sealed(id); err == nil {
 			t.Errorf("%q has a document", id)
 		}
 	}

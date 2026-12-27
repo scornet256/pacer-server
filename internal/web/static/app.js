@@ -168,8 +168,12 @@
     });
   }
 
-  // a chosen file is sent right away
-  document.querySelectorAll("form[data-instant]").forEach((form) => form.addEventListener("change", () => form.submit()));
+  // the key of the routes does not stay behind in a browser that logs out
+  document.querySelectorAll('form[action="/logout"], form[action="/settings/profile/delete"]').forEach((form) => {
+    form.addEventListener("submit", () => {
+      if (!form.dataset.confirm || form.dataset.sure) localStorage.removeItem("pacer-key");
+    });
+  });
 
   // just paired: show the runs once the phone has sent them
   if (document.querySelector("[data-wait-runs]")) {

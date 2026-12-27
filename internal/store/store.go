@@ -1,22 +1,19 @@
-// Package store keeps everything in one SQLite file: the runs exactly as the phone sent them, a row per run for the
-// lists, the phones, and the browsers that are logged in. All of that belongs to a space: the first phone of a person
+// Package store keeps everything in one SQLite file: the runs, of which it cannot open what tells a place, a row per run
+// for the lists, the phones, and the browsers that are logged in. All of that belongs to a space: the first phone of a person
 // makes one, and nobody sees anything of another space.
 package store
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"io"
 	"strconv"
 	"time"
 
-	"git.simoncor.net/golang/pacer-server/internal/demo"
 	"git.simoncor.net/golang/pacer-server/internal/run"
 
 	_ "modernc.org/sqlite" // the driver
@@ -28,6 +25,8 @@ var (
 	ErrDeleted  = errors.New("this run was deleted on the server")
 	ErrFull     = errors.New("there is no room for more runs")
 	ErrBusy     = errors.New("too many newcomers today, try again tomorrow")
+	ErrOtherKey = errors.New("this profile has another key")
+	ErrOnlyDemo = errors.New("a demo run belongs in a demo")
 )
 
 // Anyone who can reach the server can get a space, so these keep a stranger from filling the disk.
@@ -143,6 +142,24 @@ ALTER TABLE runs ADD COLUMN country TEXT;
 CREATE TABLE documents (run INTEGER PRIMARY KEY REFERENCES runs (n) ON DELETE CASCADE, document BLOB NOT NULL) STRICT;
 INSERT INTO documents SELECT n, document FROM runs WHERE length(document) > 0;
 ALTER TABLE runs DROP COLUMN document;
+`, `
+-- the hash of what proves that someone has the recovery code, NULL until there is a key
+ALTER TABLE spaces ADD COLUMN proof TEXT;
+CREATE UNIQUE INDEX spaces_proof ON spaces (proof);
+`, `
+-- what tells a place comes sealed: the small box with the row, the large one with the document. What came before that is
+-- readable, until a phone brings it back sealed. A demo is made again.
+DELETE FROM spaces WHERE demo = 1;
+CREATE TABLE readable (
+	run INTEGER PRIMARY KEY REFERENCES runs (n) ON DELETE CASCADE, name TEXT NOT NULL, country TEXT NOT NULL, weather TEXT
+) STRICT;
+INSERT INTO readable SELECT n, name, coalesce(country, ''), (SELECT weather FROM weather WHERE run = n) FROM runs;
+DROP TABLE weather;
+ALTER TABLE runs DROP COLUMN name;
+ALTER TABLE runs DROP COLUMN outline;
+ALTER TABLE runs DROP COLUMN country;
+ALTER TABLE runs ADD COLUMN place BLOB;
+ALTER TABLE documents ADD COLUMN route BLOB;
 `}
 
 // Store is the database.
@@ -199,83 +216,31 @@ func (s *Store) tx(ctx context.Context, work func(*sql.Tx) error) error {
 type Row struct {
 	ID           string
 	Start        time.Time
-	Name         string // empty when it has none
-	Named        int64  // when the user chose it, in milliseconds
+	Named        int64 // when the user chose it, in milliseconds
 	Schedule     string
 	DistanceM    float64
 	RunDistanceM float64
 	DurationS    float64
 	MovingS      float64
 	Breaks       int
-	Outline      string
 	Demo         bool
-	Country      string // its code, such as NL
+	Place        []byte // sealed: the name, the country and the shape of the route; nil when it is still readable
 }
+
+// Box is Place for in a page.
+func (r Row) Box() string { return base64.StdEncoding.EncodeToString(r.Place) }
 
 // PaceS is the average running pace in seconds per kilometre.
 func (r Row) PaceS() float64 { return run.Pace(r.RunDistanceM, r.MovingS) }
 
-// SaveRun stores a run with the document it came from; the same run again replaces it.
-func (s *Space) SaveRun(ctx context.Context, d *run.Document, raw []byte) error {
-	var packed bytes.Buffer
-	zip := gzip.NewWriter(&packed)
-	if _, err := zip.Write(raw); err != nil {
-		return err
-	}
-	if err := zip.Close(); err != nil {
-		return err
-	}
-	where, err := d.Country()
-	if err != nil {
-		return err
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		var gone int
-		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM deleted_runs WHERE space = ?1 AND id = ?2)
-			+ (SELECT count(*) FROM runs WHERE space = ?1 AND id = ?2 AND trashed IS NOT NULL)`, s.ID, d.ID).Scan(&gone); err != nil {
-			return err
-		}
-		if gone > 0 {
-			return ErrDeleted
-		}
-		var size int64
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(length(document)), 0) FROM documents JOIN runs ON n = run
-			WHERE space = ? AND id <> ?`, s.ID, d.ID).Scan(&size); err != nil {
-			return err
-		}
-		most, err := s.most(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if size+int64(packed.Len()) > most {
-			return ErrFull
-		}
-		var n int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m,
-			duration_s, moving_s, breaks, outline, uploaded, demo, named, country)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (space, id) DO UPDATE SET start = excluded.start,
-			name = iif(excluded.named >= named, excluded.name, name), named = max(excluded.named, named), schedule = excluded.schedule,
-			distance_m = excluded.distance_m, run_distance_m = excluded.run_distance_m, duration_s = excluded.duration_s,
-			moving_s = excluded.moving_s, breaks = excluded.breaks, outline = excluded.outline,
-			uploaded = excluded.uploaded, country = excluded.country RETURNING n`,
-			s.ID, d.ID, d.StartTime.UnixMilli(), run.CleanName(d.Name), d.Schedule, d.Summary.DistanceM, d.Summary.RunDistanceM,
-			d.Summary.DurationS, d.Summary.MovingS, d.Summary.Breaks, d.Outline(), time.Now().UnixMilli(), d.Demo, d.Named(), where).Scan(&n); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO documents (run, document) VALUES (?, ?)", n, packed.Bytes())
-		return err
-	})
-}
-
 // Runs lists all runs that are not in the trash, newest first.
 func (s *Space) Runs(ctx context.Context) ([]Row, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, start, name, schedule, distance_m, run_distance_m, duration_s,
-		moving_s, breaks, outline, demo, named, coalesce(country, '') FROM runs WHERE space = ? AND trashed IS NULL ORDER BY start DESC`, s.ID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, start, schedule, distance_m, run_distance_m, duration_s,
+		moving_s, breaks, demo, named, place FROM runs WHERE space = ? AND trashed IS NULL ORDER BY start DESC`, s.ID)
 	return collect(rows, err, func(r *Row) []any {
 		return []any{
-			&r.ID, millis{&r.Start}, &r.Name, &r.Schedule, &r.DistanceM, &r.RunDistanceM, &r.DurationS,
-			&r.MovingS, &r.Breaks, &r.Outline, &r.Demo, &r.Named, &r.Country,
+			&r.ID, millis{&r.Start}, &r.Schedule, &r.DistanceM, &r.RunDistanceM, &r.DurationS,
+			&r.MovingS, &r.Breaks, &r.Demo, &r.Named, &r.Place,
 		}
 	})
 }
@@ -292,49 +257,6 @@ func (s *Space) DistanceM(ctx context.Context) (float64, error) {
 	var sum float64
 	err := s.db.QueryRowContext(ctx, "SELECT total(distance_m) FROM runs WHERE space = ? AND trashed IS NULL", s.ID).Scan(&sum)
 	return sum, err
-}
-
-// Rename gives a run another name, or none. A phone may have a clock that is ahead, and still the last choice wins.
-func (s *Space) Rename(ctx context.Context, id, name string) error {
-	return changed(s.db.ExecContext(ctx,
-		"UPDATE runs SET name = ?, named = max(?, named + 1) WHERE space = ? AND id = ? AND trashed IS NULL",
-		run.CleanName(name), time.Now().UnixMilli(), s.ID, id))
-}
-
-// Document gives a run back exactly as it was sent, apart from a name it got here.
-func (s *Space) Document(ctx context.Context, id string) ([]byte, error) {
-	return document(s.db.QueryRowContext(ctx,
-		"SELECT "+documentColumns+" WHERE space = ? AND id = ? AND trashed IS NULL", s.ID, id))
-}
-
-const documentColumns = "id, document, name, named FROM runs LEFT JOIN documents ON run = n"
-
-func document(row *sql.Row) ([]byte, error) {
-	var id, name string
-	var packed []byte
-	var named int64
-	err := row.Scan(&id, &packed, &name, &named)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	} else if err != nil {
-		return nil, err
-	}
-	raw, err := unpack(id, packed)
-	if err != nil || named == 0 {
-		return raw, err
-	}
-	return run.Rename(raw, name, time.UnixMilli(named))
-}
-
-func unpack(id string, packed []byte) ([]byte, error) {
-	if len(packed) == 0 {
-		return demo.Document(id)
-	}
-	zip, err := gzip.NewReader(bytes.NewReader(packed))
-	if err != nil {
-		return nil, err
-	}
-	return io.ReadAll(zip)
 }
 
 // Space is what belongs to one person: runs, phones, browsers and settings.
@@ -363,6 +285,32 @@ func (s *Store) NewSpace(ctx context.Context) (*Space, error) {
 		return tx.QueryRowContext(ctx, "INSERT INTO spaces (created) VALUES (?) RETURNING id", now.UnixMilli()).Scan(&id)
 	})
 	return s.Space(id), err
+}
+
+// SetProof remembers what proves that someone has the recovery code. Once it is there, only the same one will do.
+func (s *Space) SetProof(ctx context.Context, proof string) error {
+	err := changed(s.db.ExecContext(ctx, "UPDATE spaces SET proof = ?2 WHERE id = ?1 AND coalesce(proof, ?2) = ?2", s.ID, hash(proof)))
+	if errors.Is(err, ErrNotFound) {
+		return ErrOtherKey
+	}
+	return err
+}
+
+// KeyID tells which key the profile has, without telling anything about the key; empty when it has none.
+func (s *Space) KeyID(ctx context.Context) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(substr(proof, 1, 16), '') FROM spaces WHERE id = ?", s.ID).Scan(&id)
+	return id, known(err)
+}
+
+// KeyID is the name of the key that goes with a proof.
+func KeyID(proof string) string { return hash(proof)[:16] }
+
+// SpaceByProof finds the profile of a recovery code.
+func (s *Store) SpaceByProof(ctx context.Context, proof string) (*Space, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM spaces WHERE proof = ?", hash(proof)).Scan(&id)
+	return s.Space(id), known(err)
 }
 
 // Remove deletes the space with everything in it.

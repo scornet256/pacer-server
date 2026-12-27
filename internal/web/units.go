@@ -3,12 +3,10 @@ package web
 import (
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"time"
 
 	"git.simoncor.net/golang/pacer-server/internal/store"
-	"git.simoncor.net/golang/pacer-server/internal/weather"
 )
 
 // units writes numbers the way that was chosen.
@@ -94,23 +92,6 @@ func (u units) PaceName() string {
 		return "speed"
 	}
 	return "pace"
-}
-
-// Temp writes a temperature in Celsius the way it was chosen.
-func (u units) Temp(w weather.Weather) string {
-	if u.F {
-		return fmt.Sprintf("%.0f °F", w.Fahrenheit())
-	}
-	// Adding zero turns -0 into 0.
-	return fmt.Sprintf("%.0f °C", math.Round(w.TempC)+0)
-}
-
-// Wind goes along with the distance.
-func (u units) Wind(kmh float64) string {
-	if u.Imperial {
-		return fmt.Sprintf("%.0f mph", kmh/1.609344)
-	}
-	return fmt.Sprintf("%.0f km/h", kmh)
 }
 
 // Step is the length of a step.

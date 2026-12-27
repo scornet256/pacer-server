@@ -11,18 +11,16 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"git.simoncor.net/golang/pacer-server/internal/country"
+	"git.simoncor.net/golang/pacer-server/internal/demo"
 	"git.simoncor.net/golang/pacer-server/internal/link"
 	"git.simoncor.net/golang/pacer-server/internal/run"
 	"git.simoncor.net/golang/pacer-server/internal/store"
-
-	"rsc.io/qr"
 )
 
 // page is what every template gets; Data is its own part.
@@ -34,6 +32,9 @@ type page struct {
 	Demo    bool // someone who looks around, with made-up runs
 	U       units
 	TotalM  float64 // of all runs, for the bar
+	KeyID   string  // which key the browser needs, empty when there is none
+	Code    string  // the recovery code, only in a demo
+	Old     int     // runs that no phone sealed yet
 	Host    string
 	Assets  string
 	Version string
@@ -54,8 +55,6 @@ func (w *server) parse() error {
 		"hash":      func(id string) string { return id[:min(7, len(id))] },
 		"ago":       func(t time.Time) string { return ago(time.Since(t)) },
 		"icon":      icon,
-		"flag":      country.Flag,
-		"country":   country.Name,
 		"marathons": marathons,
 		"plural": func(n int, word string) string {
 			if n == 1 {
@@ -99,6 +98,15 @@ func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name 
 		if p.TotalM, err = w.space(r).DistanceM(r.Context()); err != nil {
 			slog.Error("adding up the distance failed", "error", err)
 		}
+		if p.KeyID, err = w.space(r).KeyID(r.Context()); err != nil {
+			slog.Error("looking up the key failed", "error", err)
+		}
+		if p.Old, err = w.space(r).CountReadable(r.Context()); err != nil {
+			slog.Error("counting the readable runs failed", "error", err)
+		}
+	}
+	if p.Demo {
+		p.KeyID, p.Code = w.demoKey, demo.Code
 	}
 	var out bytes.Buffer
 	if err := w.pages[name].Execute(&out, p); err != nil {
@@ -328,40 +336,47 @@ type band [2]int64
 
 // chart is what run.js draws; every value is on the same clock, in milliseconds since the start.
 type chart struct {
+	ID       string       `json:"id"`
 	Units    units        `json:"units"`
 	Duration int64        `json:"duration"`
 	Bands    []band       `json:"bands"`
-	Pace     []run.Sample `json:"pace"`
+	Pace     []run.Sample `json:"pace"` // the speed, for who chose that
 	Cadence  []run.Sample `json:"cadence"`
-	Altitude []run.Sample `json:"altitude"`
-	T        []int64      `json:"t"`
-	Lat      []float64    `json:"lat"`
-	Lon      []float64    `json:"lon"`
-	Lines    []run.Line   `json:"lines"`
+
+	// What run.js needs to put the route on the map: that is in the boxes, which only the browser can open.
+	T       []int64        `json:"t"`
+	Segment []int          `json:"segment"`
+	Kinds   map[int]string `json:"kinds"` // of the segments
+	Place   []byte         `json:"place"`
+	Route   []byte         `json:"route"`
 }
 
 func (w *server) run(rw http.ResponseWriter, r *http.Request) {
-	raw, err := w.space(r).Document(r.Context(), r.PathValue("id"))
+	x, err := w.space(r).Run(r.Context(), r.PathValue("id"))
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
-	d, err := run.Parse(raw)
+	d, err := run.Parse(x.Open)
 	if err != nil {
 		w.fail(rw, r, err)
 		return
 	}
 	data := chart{
+		ID:       d.ID,
 		Units:    w.units(r),
 		Duration: d.EndTime.Sub(d.StartTime).Milliseconds(),
 		Pace:     run.Downsample(d.PaceSeries(), chartPoints),
 		Cadence:  run.Downsample(d.CadenceSeries(), chartPoints),
-		Altitude: run.Downsample(d.AltitudeSeries(), chartPoints),
 		Bands:    []band{}, // a run without walks or breaks has none, and the page counts on a list
-		T:        d.Track.T, Lat: d.Track.Lat, Lon: d.Track.Lon, Lines: d.Lines(),
+		T:        d.Track.T, Segment: d.Track.Segment, Kinds: map[int]string{}, Place: x.Place, Route: x.Route,
+	}
+	if data.Units.Speed {
+		data.Pace = run.Downsample(d.SpeedSeries(), chartPoints)
 	}
 	var intervals []interval
 	for _, s := range d.Segments {
+		data.Kinds[s.Index] = s.Type
 		label := map[string]string{run.Run: "run", run.Walk: "walk", run.Stand: "stand"}[s.Type]
 		if s.Type != run.Run {
 			data.Bands = append(data.Bands, band{
@@ -375,10 +390,6 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 		intervals = append(intervals, interval{
 			strings.ToLower(s.Type), label, seconds, s.DistanceM, run.Pace(s.DistanceM, seconds),
 		})
-	}
-	sky, err := w.space(r).Weather(r.Context(), d.ID)
-	if err != nil {
-		slog.Error("reading the weather failed", "error", err)
 	}
 	u := w.units(r)
 	splits := d.Splits(u.UnitM())
@@ -395,45 +406,18 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	if steps > 0 {
 		stride = d.Summary.DistanceM / float64(steps)
 	}
-	where, err := d.Country()
-	if err != nil {
-		slog.Error("looking up the country failed", "error", err)
-	}
-	title, plan := d.Name, "free run"
+	plan := "free run"
 	if d.Schedule != "" {
 		plan = d.Schedule
 	}
-	if title == "" {
-		title = strings.ToUpper(plan[:1]) + plan[1:]
-	}
+	_, letter := utf8.DecodeRuneInString(plan)
+	title := strings.ToUpper(plan[:letter]) + plan[letter:]
 	w.show(rw, r, http.StatusOK, "run", page{
 		Title: title, Path: "~/runs/" + d.ID[:7], Tab: "runs", Data: map[string]any{
-			"Run": d, "Country": where, "Plan": plan, "MaxName": run.MaxName, "Weather": sky, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
+			"Run": d, "Plan": plan, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
 			"Cadence": d.Cadence(), "PaceS": run.Pace(d.Summary.RunDistanceM, d.Summary.MovingS), "HasMap": len(d.Track.T) > 1,
 		},
 	})
-}
-
-// rename gives a run a name, or takes it away.
-func (w *server) rename(rw http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxSmall)
-	id := r.PathValue("id")
-	if err := w.space(r).Rename(r.Context(), id, r.FormValue("name")); err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	http.Redirect(rw, r, "/runs/"+url.PathEscape(id), http.StatusSeeOther)
-}
-
-func (w *server) download(rw http.ResponseWriter, r *http.Request) {
-	raw, err := w.space(r).Document(r.Context(), r.PathValue("id"))
-	if err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	rw.Header().Set("Content-Type", "application/json")
-	rw.Header().Set("Content-Disposition", `attachment; filename="pacer-run-`+r.PathValue("id")+`.json"`)
-	_, _ = rw.Write(raw)
 }
 
 // ---------- settings ----------
@@ -509,21 +493,6 @@ func (w *server) login(rw http.ResponseWriter, r *http.Request) {
 
 func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kind, p page) {
 	started := w.links.Start(kind, login(r).Space, browser(r.UserAgent()))
-	// The token comes after a #, so no server or proxy ever has it in a log.
-	address := w.BaseURL + "/link#" + started.Token
-	code, err := qr.Encode(address, qr.M)
-	if err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	var squares strings.Builder
-	for y := range code.Size {
-		for x := range code.Size {
-			if code.Black(x, y) {
-				fmt.Fprintf(&squares, "M%d %dh1v1h-1z", x+4, y+4)
-			}
-		}
-	}
 	w.cookie(rw, linkCookie, started.Browser, link.TTL)
 	newcomers, err := w.newcomers(r.Context())
 	if err != nil {
@@ -532,9 +501,8 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 	}
 	p.Data = map[string]any{
 		"Newcomers": newcomers, "Gone": r.FormValue("profile") == "deleted", "Message": importMessage(r.FormValue("import")),
-		"Kind": string(kind), "Squares": squares.String(),
-		"App":  template.URL("pacer:" + address), //nolint:gosec // our own address
-		"Size": code.Size + 8, "Seconds": int(link.TTL.Seconds()),
+		// The token comes after a #, so no server or proxy ever has it in a log. The browser adds a secret of its own.
+		"Kind": string(kind), "Address": w.BaseURL + "/link#" + started.Token, "Seconds": int(link.TTL.Seconds()),
 	}
 	w.show(rw, r, http.StatusOK, "link", p)
 }
@@ -559,12 +527,12 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	result := map[string]string{"state": string(found.State)}
 	switch found.State {
 	case link.Scanned:
-		result["code"] = found.Code
+		result["code"], result["publicKey"] = found.Code, found.PhoneKey
 	case link.Done:
 		result["next"] = "/settings"
 		w.cookie(rw, linkCookie, "", 0)
 		if found.Kind == link.Login {
-			result["next"] = "/"
+			result["next"], result["box"] = "/", found.Box
 			if err := w.startSession(rw, r, found.Space, found.Device); err != nil {
 				apiFail(rw, err)
 				return
@@ -573,18 +541,4 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	case link.Waiting:
 	}
 	answer(rw, http.StatusOK, result)
-}
-
-// enter logs in with a link from the command line of the server.
-func (w *server) enter(rw http.ResponseWriter, r *http.Request) {
-	space, err := w.store.UseCode(r.Context(), r.FormValue("code"))
-	if err == nil {
-		err = w.startSession(rw, r, space.ID, 0)
-	}
-	if err != nil {
-		w.fail(rw, r, err)
-		return
-	}
-	slog.Info("login link used", "profile", space.ID)
-	http.Redirect(rw, r, "/settings", http.StatusSeeOther)
 }

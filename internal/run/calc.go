@@ -3,10 +3,7 @@ package run
 import (
 	"fmt"
 	"math"
-	"strings"
 	"time"
-
-	"git.simoncor.net/golang/pacer-server/internal/country"
 )
 
 // The rules here are those of the app (domain/ in its repo), so both show the same numbers.
@@ -59,6 +56,14 @@ func distance(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * radius * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
+// step is the distance from the point before i.
+func (t *Track) step(i int) float64 {
+	if t.DistanceM != nil {
+		return t.DistanceM[i] - t.DistanceM[i-1]
+	}
+	return distance(t.Lat[i-1], t.Lon[i-1], t.Lat[i], t.Lon[i])
+}
+
 // Splits per unit of so many metres, over the running segments only.
 func (d *Document) Splits(unit float64) []Split {
 	kinds, t := d.kinds(), d.Track
@@ -68,7 +73,7 @@ func (d *Document) Splits(unit float64) []Split {
 		if t.Segment[i] != t.Segment[i-1] || kinds[t.Segment[i]] != Run {
 			continue
 		}
-		step := distance(t.Lat[i-1], t.Lon[i-1], t.Lat[i], t.Lon[i])
+		step := t.step(i)
 		stepMs := float64(t.T[i] - t.T[i-1])
 		dist += step
 		ms += stepMs
@@ -137,11 +142,16 @@ func (d *Document) PaceSeries() []Sample {
 	})
 }
 
+// SpeedSeries is in kilometres per hour. Unlike a pace it also says something about walking, so that is in it.
+func (d *Document) SpeedSeries() []Sample {
+	return d.smoothed(20_000, func(i int) *float64 { return &d.Track.SpeedMps[i] }, func(_ int, v float64) *float64 {
+		speed := v * 3.6
+		return &speed
+	})
+}
+
 // CadenceSeries is steps per minute.
 func (d *Document) CadenceSeries() []Sample { return d.column(d.Track.CadenceSpm, 10_000) }
-
-// AltitudeSeries is metres above sea level.
-func (d *Document) AltitudeSeries() []Sample { return d.column(d.Track.AltitudeM, 30_000) }
 
 func (d *Document) column(values []*float64, windowMs int64) []Sample {
 	if values == nil {
@@ -231,70 +241,4 @@ func (d *Document) Planned(s Segment) bool {
 	}
 	walk(d.Plan.CooldownSeconds)
 	return overlap*2 >= s.Duration()
-}
-
-// Line is a part of the route of one kind, as [lon, lat] pairs.
-type Line struct {
-	Type   string       `json:"type"`
-	Coords [][2]float64 `json:"coords"`
-}
-
-// Lines is the route; each part starts where the one before it ended, so the route stays connected.
-func (d *Document) Lines() []Line {
-	kinds, t := d.kinds(), d.Track
-	var lines []Line
-	for i := range t.T {
-		at := [2]float64{t.Lon[i], t.Lat[i]}
-		if i == 0 || t.Segment[i] != t.Segment[i-1] {
-			line := Line{Type: kinds[t.Segment[i]]}
-			if i > 0 {
-				line.Coords = append(line.Coords, [2]float64{t.Lon[i-1], t.Lat[i-1]})
-			}
-			lines = append(lines, line)
-		}
-		last := &lines[len(lines)-1]
-		last.Coords = append(last.Coords, at)
-	}
-	return lines
-}
-
-// Country is the code of the country where it started, empty without a route or when that was nowhere.
-func (d *Document) Country() (string, error) {
-	if len(d.Track.T) == 0 {
-		return "", nil
-	}
-	return country.At(d.Track.Lat[0], d.Track.Lon[0])
-}
-
-// Outline is the shape of the route as an SVG path in a 100 by 100 box, for lists.
-func (d *Document) Outline() string {
-	const most, box, margin = 150, 100.0, 6.0
-	t := d.Track
-	if len(t.T) < 2 {
-		return ""
-	}
-	minLat, maxLat, minLon, maxLon := 90.0, -90.0, 180.0, -180.0
-	for i := range t.T {
-		minLat, maxLat = min(minLat, t.Lat[i]), max(maxLat, t.Lat[i])
-		minLon, maxLon = min(minLon, t.Lon[i]), max(maxLon, t.Lon[i])
-	}
-	squeeze := math.Cos((minLat + maxLat) / 2 * math.Pi / 180)
-	width, height := (maxLon-minLon)*squeeze, maxLat-minLat
-	size := max(width, height)
-	if size == 0 {
-		return ""
-	}
-	scale := (box - 2*margin) / size
-	var path strings.Builder
-	step := max(1, len(t.T)/most)
-	for i := 0; i < len(t.T); i += step {
-		x := box/2 + ((t.Lon[i]-minLon)*squeeze-width/2)*scale
-		y := box/2 - ((t.Lat[i]-minLat)-height/2)*scale
-		if i == 0 {
-			fmt.Fprintf(&path, "M%.1f %.1f", x, y)
-		} else {
-			fmt.Fprintf(&path, "L%.1f %.1f", x, y)
-		}
-	}
-	return path.String()
 }

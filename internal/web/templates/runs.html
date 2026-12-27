@@ -12,14 +12,14 @@
   <h2 class="month"><span>{{ .Name }}</span><small>{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ $.U.Distance .DistanceM }} {{ $.U.Unit }} · {{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</small></h2>
   <div class="run-list">
     {{ range .Rows }}
-    <div class="run-item"><input type="checkbox" name="run" value="{{ .ID }}" aria-label="{{ $.U.Title .Start }}, {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
+    <div class="run-item" data-run="{{ .ID }}" data-place="{{ .Box }}"><input type="checkbox" name="run" value="{{ .ID }}" aria-label="{{ $.U.Title .Start }}, {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
     <a class="run-row" href="/runs/{{ .ID }}" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
-      {{ template "shape" .Outline }}
-      <span class="run-date"><span class="run-day">{{ template "country" .Country }}{{ $.U.Weekday .Start }}</span><small>{{ $.U.Time .Start }}{{ template "demo" .Demo }}</small></span>
+      {{ template "shape" }}
+      <span class="run-date"><span class="run-day">{{ template "country" }}{{ $.U.Weekday .Start }}</span><small>{{ $.U.Time .Start }}{{ template "demo" .Demo }}</small></span>
       <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}</span>
       <span class="run-time">{{ clock .DurationS }}</span>
       <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
-      <span class="run-plan{{ if .Name }} is-named{{ end }}">{{ or .Name .Schedule "free run" }}</span>
+      <span class="run-plan" data-name>{{ or .Schedule "free run" }}</span>
       <span class="run-breaks">{{ if .Breaks }}{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}{{ end }}</span>
     </a></div>
     {{ end }}

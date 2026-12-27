@@ -1,3 +1,7 @@
+import { opener, sealer } from "./keys.js";
+import { cleanName, countryName, flag, weatherText } from "./place.js";
+import { heightsOf, linesOf } from "./route.js";
+
 const data = JSON.parse(document.getElementById("run-data").textContent);
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isLight = () => getComputedStyle(document.documentElement).colorScheme.includes("light");
@@ -6,6 +10,79 @@ const clock = (seconds) => {
   const pad = (n) => String(n).padStart(2, "0");
   return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 };
+
+// ---------- what only this browser can open ----------
+
+const opened = async (kind) => {
+  try {
+    const open = await opener();
+    return open && data[kind] ? await open(kind, data.id, data[kind]) : null;
+  } catch (e) {
+    console.warn(`the ${kind} does not open`, e);
+    return null;
+  }
+};
+const [place, route] = await Promise.all([opened("place"), opened("route")]);
+const lines = route?.lat ? linesOf(data, route) : [];
+data.altitude = route ? heightsOf(data, route) : [];
+
+const plan = document.querySelector(".show-title").textContent;
+const showName = () => {
+  document.querySelector(".show-title").textContent = place.name || plan;
+  document.title = `${place.name || plan} · Pacer`;
+  document.querySelector("[data-schedule]")?.toggleAttribute("hidden", !place.name);
+};
+const rename = document.querySelector("[data-rename]");
+if (place) {
+  showName();
+  const slot = document.querySelector("[data-flag]");
+  if (flag(place.country)) {
+    slot.textContent = flag(place.country);
+    slot.title = countryName(place.country);
+    slot.setAttribute("aria-label", slot.title);
+    slot.hidden = false;
+  }
+  if (place.weather) {
+    const w = weatherText(place.weather, data.units);
+    const line = document.querySelector("[data-weather]");
+    for (const name of ["emoji", "words", "temperature", "wind"]) line.querySelector(`[data-${name}]`).textContent = w[name];
+    line.querySelector("[data-from]").title = `wind from the ${w.from}`;
+    line.querySelector("path").setAttribute("transform", `rotate(${w.arrow} 12 12)`);
+    line.hidden = false;
+    document.querySelector("[data-weather-by]").hidden = false;
+  }
+  const form = rename.querySelector("form");
+  const input = form.elements.name;
+  const said = form.querySelector("[role=alert]");
+  input.value = input.defaultValue = place.name ?? "";
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    said.textContent = "";
+    const { name: _, ...rest } = place;
+    const name = cleanName(input.value);
+    const changed = name ? { name, ...rest } : rest;
+    try {
+      const seal = await sealer();
+      const answer = await fetch(form.action, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ place: await seal("place", data.id, changed) }),
+      });
+      if (!answer.ok || answer.redirected) throw new Error(`answered ${answer.status}`);
+    } catch (problem) {
+      console.warn(problem);
+      said.textContent = "That name is not saved.";
+      return;
+    }
+    delete place.name;
+    Object.assign(place, changed);
+    input.value = input.defaultValue = name;
+    showName();
+    rename.open = false;
+    rename.querySelector("summary").focus();
+  });
+} else {
+  rename.replaceWith(rename.querySelector(".show-title")); // there is nothing to put a name in
+}
 
 // ---------- the graphs ----------
 
@@ -19,9 +96,9 @@ const make = (name, attributes = {}, text) => {
 
 const { imperial, speed } = data.units;
 const unit = imperial ? 1.609344 : 1;
-if (speed) data.pace = data.pace.map(([t, v]) => [t, v === null ? null : 3600 / v / unit]);
+if (speed) data.pace = data.pace.map(([t, v]) => [t, v === null ? null : v / unit]);
 else data.pace = data.pace.map(([t, v]) => [t, v === null ? null : v * unit]);
-if (imperial) data.altitude = data.altitude?.map(([t, v]) => [t, v === null ? null : v / 0.3048]);
+if (imperial) data.altitude = data.altitude.map(([t, v]) => [t, v === null ? null : v / 0.3048]);
 
 const kinds = {
   pace: speed
@@ -154,7 +231,7 @@ const showAll = (t) => {
   marker.getElement().hidden = t === null;
   if (t !== null) {
     const i = nearest(data.t, t, (v) => v);
-    marker.setLngLat([data.lon[i], data.lat[i]]);
+    marker.setLngLat([route.lon[i], route.lat[i]]);
   }
 };
 charts.forEach((c) => {
@@ -180,13 +257,17 @@ addEventListener("resize", () => {
 
 // after the graphs, as the library is large
 const holder = document.getElementById("map");
-if (holder) {
-  // with the version of this file, so the browser keeps it until there is another one
+if (holder && !lines.length) {
+  holder.replaceWith(Object.assign(document.createElement("p"), {
+    textContent: data.route ? "This browser cannot open the route." : "Your phone has not encrypted this route yet.",
+  }));
+  document.querySelector(".map-legend").remove();
+} else if (holder) {
   const { AttributionControl, LngLatBounds, Map: MapView, Marker, NavigationControl } =
-    await import(`./maplibre/maplibre-gl.mjs${new URL(import.meta.url).search}`);
+    await import("./maplibre/maplibre-gl.mjs");
   const style = () => `https://tiles.openfreemap.org/styles/${isLight() ? "positron" : "dark"}`;
   const bounds = new LngLatBounds();
-  data.lines.forEach((l) => l.coords.forEach((c) => bounds.extend(c)));
+  lines.forEach((l) => l.coords.forEach((c) => bounds.extend(c)));
   const map = new MapView({
     container: holder, style: style(), bounds, fitBoundsOptions: { padding: 44 }, attributionControl: false,
     cooperativeGestures: matchMedia("(pointer: coarse)").matches,
@@ -211,13 +292,13 @@ if (holder) {
       }
     });
   };
-  const route = () => {
+  const addRoute = () => {
     if (map.getSource("route")) return;
     map.addSource("route", {
       type: "geojson",
       data: {
         type: "FeatureCollection",
-        features: data.lines.map((l) => ({
+        features: lines.map((l) => ({
           type: "Feature", properties: { walk: l.type !== "RUN" }, geometry: { type: "LineString", coordinates: l.coords },
         })),
       },
@@ -230,16 +311,16 @@ if (holder) {
   };
   holder.querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open");
   holder.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-  map.on("style.load", () => { tint(); route(); holder.classList.add("is-ready"); });
+  map.on("style.load", () => { tint(); addRoute(); holder.classList.add("is-ready"); });
   const pin = (name, at) => {
     const el = document.createElement("div");
     el.className = `pin ${name}`;
     return new Marker({ element: el }).setLngLat(at).addTo(map);
   };
   const last = data.t.length - 1;
-  pin("is-end", [data.lon[last], data.lat[last]]);
-  pin("is-start", [data.lon[0], data.lat[0]]);
-  marker = pin("is-here", [data.lon[0], data.lat[0]]);
+  pin("is-end", [route.lon[last], route.lat[last]]);
+  pin("is-start", [route.lon[0], route.lat[0]]);
+  marker = pin("is-here", [route.lon[0], route.lat[0]]);
   document.addEventListener("palette", () => map.setStyle(style()));
   showAll(moment);
 }

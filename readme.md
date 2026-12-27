@@ -3,6 +3,9 @@
 Keeps a copy of the runs of [Pacer](https://git.simoncor.net/simon/pacer) and shows them on a website. One small
 program with one SQLite file; no accounts, no passwords: your phone is what tells who you are.
 
+Routes are encrypted: only your phones and browsers can see where a run was, the server and whoever runs it cannot.
+[How that works](docs/encryption.md), and what the server does see, is written down.
+
 Development happens at [git.simoncor.net/golang/pacer-server](https://git.simoncor.net/golang/pacer-server). The
 [repository on GitHub](https://github.com/scornet256/pacer-server) is a mirror of it, with the same releases.
 
@@ -22,20 +25,20 @@ PACER_URL=https://pacer.example.com ./pacer-server
 | `PACER_LISTEN`    | address to listen on                     | `:8080`                 |
 | `PACER_DATA`      | folder of the database                   | `./data`                |
 | `PACER_NEWCOMERS` | `off` keeps out phones that are new here | on                      |
-| `PACER_WEATHER`   | `off` stops looking up the weather       | on                      |
 | `TZ`              | time zone for dates                      | `Europe/Amsterdam`      |
 
 ### HTTPS
 
-The app only connects over HTTPS. The server does not do that itself: put a proxy in front of it, with a certificate that
-phones trust, such as one from Let's Encrypt. With [Caddy](https://caddyserver.com), which also gets the certificate:
+HTTPS is required, also at home: browsers only seal and open routes over HTTPS. The server does not do it itself: put a
+proxy in front of it, with a certificate that phones trust, such as one from Let's Encrypt. With
+[Caddy](https://caddyserver.com), which also gets the certificate:
 
 ```sh
 caddy reverse-proxy --from pacer.example.com --to localhost:8080
 ```
 
-`PACER_URL` is then the address of the proxy, with `https://`. Only at home, on a private address such as
-`http://192.168.1.20:8080`, the app accepts plain HTTP, after a warning.
+`PACER_URL` is then the address of the proxy, with `https://`. The only exception is `http://localhost`, for trying it
+out on one computer. A server that cannot be reached from outside can get a certificate too, with a DNS challenge.
 
 ## Logging in
 
@@ -51,9 +54,12 @@ The login page shows a QR code. Scan it in Pacer, then type the 6 digits that ap
 Anyone who can reach the server can get a profile. There is room for 250 MB of packed runs in each, thousands of runs,
 and for 20 new profiles a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
 
-Lost the phone, and no browser is logged in any more? On the server, as its user and with the same `PACER_DATA` and
-`PACER_URL`: `pacer-server profiles` lists the profiles, and `pacer-server login-link <profile>` gives a link that logs
-in once.
+Lost the phone, and no browser is logged in any more? *Use your recovery code* on the login page brings you back. The
+app and the website show that code in the settings, so write it down in time: without it nobody can open the routes.
+
+On the server, as its user and with the same `PACER_DATA` and `PACER_URL`, `pacer-server profiles` lists the profiles,
+and `pacer-server login-link <profile>` gives a link that logs in once. That shows times and distances, but no names and
+routes.
 
 ## Looking around
 
@@ -64,12 +70,14 @@ count as newcomers.
 ## Names and flags
 
 A run is called after its schedule, until you give it a name on its page or in the app. The name that was chosen last
-counts, wherever that was. The flag is of the country where the run started. The server finds that by itself.
+counts, wherever that was. The flag is of the country where the run started. That, the name and the
+weather come from the phone, sealed.
 
 ## Backup and restore
 
 *Settings* exports all runs, and the chosen units, to one file and imports such a file, from here or from the app.
-Without a phone, *start from a backup file* on the login page makes a new profile with the runs in it.
+Without a phone, *start from a backup file* on the login page makes a new profile with the runs in it. These files are
+not encrypted: the browser opens and makes them, and the server never sees one.
 
 ## Deleting
 
@@ -81,17 +89,20 @@ ever deletes a run on a phone.
 ## API
 
 The app sends `Authorization: Bearer <key>`, with the key it got when pairing, and sees only its own profile. Runs are
-`pacer.run/v1` documents, described in `docs/sync.md` of the app, and come back as they were sent, apart
-from a newer name.
+`pacer.sealed/v1` documents: `{schema, open, place, route}`, an open part and two boxes that the server cannot open. The
+app describes them in `docs/sync.md`. They come back as they were sent, apart from a newer name.
 
 | request                        | what                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------ |
-| `POST /api/v1/link/scan`       | `{token}` from the QR code gives `{ticket, kind, move, browser, server}` |
+| `POST /api/v1/link/scan`       | `{token, publicKey}`, from the QR code and the phone; gives a ticket     |
 | `POST /api/v1/link/confirm`    | `{ticket, code, name}` gives `{key}` when pairing                        |
-| `GET /api/v1/status`           | whether the key still works                                              |
-| `GET /api/v1/runs`             | id, start and distance of every run, and the name the user gave it       |
+| `GET /api/v1/status`           | whether the key still works, and which key opens the routes              |
+| `PUT /api/v1/key`              | `{proof}`, for a profile that has no key for its routes yet              |
+| `GET /api/v1/runs`             | id, start and distance of every run, and the box with a chosen name      |
 | `GET /api/v1/runs/{id}`        | one run                                                                  |
 | `PUT /api/v1/runs/{id}`        | store a run, may be gzipped; `410` when it was deleted on the site       |
+| `GET /api/v1/readable`         | ids of runs from before routes were sealed                               |
+| `GET`, `PUT …/readable/{id}`   | such a run with its country, and the sealed one that replaces it         |
 | `GET`, `PUT /api/v1/schedules` | the interval schedules, a JSON list                                      |
 | `DELETE /api/v1/device`        | disconnect; the key then only serves to come back by scanning            |
 
@@ -100,16 +111,15 @@ from a newer name.
 `tools/demo/make.py` makes the demo runs, `tools/country/make.py` packs the borders of countries.
 
 ```sh
-go run . import pacer-export.json   # an export or a backup (.json.gz) from the app
-go run . login-link                 # to see those runs
-go run .                            # http://localhost:8080
+go run .   # http://localhost:8080, where the login page takes a backup file from the app
 go test ./... && golangci-lint run
+node --test internal/web/testjs/*.test.js
 ```
 
 The look comes from [simoncor.net](https://simoncor.net). Bundled: MapLibre GL JS (BSD-3-Clause), Maven Pro and
 JetBrains Mono (OFL). Map tiles come from [OpenFreeMap](https://openfreemap.org), so a browser that opens a run asks
 them for the map around it. The weather of a run comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the
-server asks for it once per run, with the date and the place rounded to some 10 km.
+app looks it up.
 
 ## Thanks
 
@@ -123,8 +133,7 @@ Pacer stands on the work of others. If you like it, have a look at them too:
 - [Natural Earth](https://www.naturalearthdata.com): the borders of countries, for the flags (public domain)
 - [OpenFreeMap](https://openfreemap.org): hosts the map tiles, free and without a key
 - [MapLibre](https://maplibre.org): draws the maps (BSD)
-- [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) and [rsc.io/qr](https://github.com/rsc/qr): the database and
-  the QR codes, in pure Go
+- [modernc.org/sqlite](https://gitlab.com/cznic/sqlite): the database, in pure Go
 - [Maven Pro](https://fonts.google.com/specimen/Maven+Pro) and
   [JetBrains Mono](https://www.jetbrains.com/lp/mono/): the letters (OFL)
 

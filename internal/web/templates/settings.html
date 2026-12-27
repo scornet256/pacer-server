@@ -15,13 +15,13 @@
 <section class="block t-files">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">tar czf backup.tgz data.json</span></div>
   <h2 class="show-title">Backup and restore</h2>
-  <p class="files-hint">One file with all runs and your units, the same kind the app makes. Importing adds the runs that are not here yet.</p>
+  <p class="files-hint">One file with all runs and your units, the same kind the app makes. Importing adds the runs that are not here yet. The file is not encrypted: this browser makes and reads it, not the server.</p>
   {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
+  <p class="k-red" role="alert" data-said hidden></p>
   <div class="files">
-    <a class="button" href="/settings/export">export data</a>
-    <form method="post" action="/settings/import" enctype="multipart/form-data" data-instant>
+    <button class="button" type="button" data-export>export data</button>
+    <form data-import>
       <label class="button"><input type="file" name="file" accept=".json,.gz,application/json,application/gzip" required><span>import data</span></label>
-      <noscript><button class="button">send</button></noscript>
     </form>
   </div>
 </section>
@@ -32,7 +32,7 @@
     {{ range .Data.Phones }}
     <li>{{ icon "phone" }}<div><strong>{{ .Name }}</strong><small>paired <span data-date>{{ $.U.FullDate .Created }}</span> · {{ if .Away }}disconnected, can come back by scanning{{ else }}last seen {{ ago .Seen }}{{ end }}</small></div>
       <form method="post" action="/settings/phones/{{ .ID }}/remove" data-confirm="{{ if .Away }}Forget {{ .Name }}? It cannot come back to these runs on its own then.{{ else }}Unpair {{ .Name }}? It stops syncing, and other browsers it logged in are logged out. Runs stay on the server.{{ end }}"><button class="button is-danger">{{ if .Away }}forget{{ else }}unpair{{ end }}</button></form></li>
-    {{ else }}<li class="empty">{{ if $.Demo }}A demo has no phone. Pair your own, and its runs show up here.{{ else }}No phone is paired. Pair one before you log out: without a phone there is no way back in.{{ end }}</li>{{ end }}
+    {{ else }}<li class="empty">{{ if $.Demo }}A demo has no phone. Pair your own, and its runs show up here.{{ else }}No phone is paired. Pair one, or keep your recovery code, before you log out: there is no other way back in.{{ end }}</li>{{ end }}
   </ul>
   <a class="button is-primary" href="/settings/pair">pair a phone</a>
 </section>
@@ -47,6 +47,23 @@
     {{ end }}
   </ul>
 </section>
+{{ if not .Demo }}<section class="block t-recovery" data-recovery>
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">gpg <span class="flag">--export-secret-keys</span></span></div>
+  <h2 class="show-title">Recovery code</h2>
+  <p class="recovery-code" hidden></p>
+  <div class="profile">
+    <div>
+      <p>Only your phones and browsers can open your routes, the server cannot. If you lose all of them, this code is the only way back in.</p>
+      <p data-has{{ if .KeyID }} hidden{{ end }}>{{ if .KeyID }}Write it down, or keep it in a password manager, and show it to nobody.{{ else }}You get one when you pair a phone, or log in with one.{{ end }}</p>
+      {{ if .KeyID }}<p data-lacks hidden>This browser does not have it. Your phone shows it: go to <strong>settings</strong>, then <strong>Backup and sync</strong>.</p>{{ end }}
+    </div>
+    {{ if .KeyID }}<div class="files" data-has hidden>
+      <button class="button" type="button" data-copy hidden>copy</button>
+      <button class="button" type="button" data-show>show my code</button>
+    </div>{{ end }}
+  </div>
+</section>
+{{ if .KeyID }}<script type="module" src="/static/at/{{ .Assets }}/recovery.js"></script>{{ end }}{{ end }}
 <section class="block t-profile">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">rm <span class="flag">-r</span> ~</span></div>
   <h2 class="show-title">Your profile</h2>
@@ -56,10 +73,11 @@
       <p>It does <strong>not</strong> delete anything on your phone: the app keeps its own data, the app will stop syncing to this server.</p>
     </div>
     <div class="files">
-    <a class="button" href="/settings/export">export data</a>
+    <button class="button" type="button" data-export>export data</button>
     <form method="post" action="/settings/profile/delete" data-confirm="Delete your profile and {{ if eq .Data.Runs 1 }}the 1 run{{ else }}all {{ .Data.Runs }} runs{{ end }} on this server? This cannot be undone. The runs in the app on your phone stay."><button class="button is-danger">delete my profile</button></form>
     </div>
   </div>
 </section>
+<script type="module" src="/static/at/{{ .Assets }}/files.js"></script>
 {{ end }}
 {{ define "choice" }}<label><input type="radio" name="{{ index . 0 }}" value="{{ index . 1 }}"{{ if index . 3 }} checked{{ end }}><span>{{ index . 2 }}</span></label>{{ end }}

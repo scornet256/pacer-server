@@ -3,10 +3,11 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -18,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"git.simoncor.net/golang/pacer-server/internal/demo"
 	"git.simoncor.net/golang/pacer-server/internal/link"
+	"git.simoncor.net/golang/pacer-server/internal/run"
 	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
@@ -27,6 +30,8 @@ type site struct {
 	url   string
 	store *store.Store
 	links *link.Links
+
+	proofs map[int64]string // what the phones of a profile prove with
 }
 
 func start(t *testing.T) *site {
@@ -42,7 +47,7 @@ func start(t *testing.T) *site {
 	}
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return &site{t, server.URL, s, links}
+	return &site{t, server.URL, s, links, map[int64]string{}}
 }
 
 func (s *site) browser() *http.Client {
@@ -75,31 +80,6 @@ func (s *site) do(c *http.Client, method, path, key string, body []byte, headers
 		s.Fatal(err)
 	}
 	return res.StatusCode, string(text), res.Request.URL.Path
-}
-
-// form makes what a browser sends; the field "file" becomes a file, without a name when it is empty.
-func (s *site) form(fields ...string) ([]byte, string) {
-	s.Helper()
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	for i := 0; i < len(fields); i += 2 {
-		name, value := fields[i], fields[i+1]
-		if name != "file" {
-			_ = form.WriteField(name, value)
-			continue
-		}
-		file := ""
-		if value != "" {
-			file = "runs.json"
-		}
-		part, err := form.CreateFormFile(name, file)
-		if err != nil {
-			s.Fatal(err)
-		}
-		_, _ = part.Write([]byte(value))
-	}
-	_ = form.Close()
-	return body.Bytes(), form.FormDataContentType()
 }
 
 // enter logs a browser in to a new space, with a link from the command line.
@@ -159,7 +139,7 @@ func (s *site) json(c *http.Client, path, key string, body any) (int, map[string
 	}
 	status, text, _ := s.do(c, "POST", path, key, raw)
 	var got map[string]any
-	if err := json.Unmarshal([]byte(text), &got); err != nil {
+	if err := json.Unmarshal([]byte(text), &got); text != "" && err != nil {
 		s.Fatalf("%s: %s", path, text)
 	}
 	return status, got
@@ -179,7 +159,10 @@ func (s *site) connect(c *http.Client, page, key string) map[string]any {
 		}
 	}
 	phone := &http.Client{}
-	status, scan := s.json(phone, "/api/v1/link/scan", key, map[string]string{"token": token})
+	if status, _, _ := s.do(c, "POST", "/link/key", "", []byte(`{"publicKey":"`+publicKey+`"}`)); status != 204 {
+		s.Fatalf("offering a key: %d", status)
+	}
+	status, scan := s.json(phone, "/api/v1/link/scan", key, map[string]string{"token": token, "publicKey": publicKey})
 	if status != 200 {
 		s.Fatalf("scan: %d %v", status, scan)
 	}
@@ -188,10 +171,22 @@ func (s *site) connect(c *http.Client, page, key string) map[string]any {
 	if err := json.Unmarshal([]byte(text), &state); err != nil || state["state"] != "scanned" {
 		s.Fatalf("status: %s", text)
 	}
-	status, done := s.json(phone, "/api/v1/link/confirm", key,
-		map[string]any{"ticket": scan["ticket"], "code": state["code"], "name": "Test <phone>"})
+	if scan["gives"] == "browser" {
+		if status, text, _ := s.do(c, "POST", "/link/box", "", []byte(`{"box":"from the browser","proof":"`+s.proof(c, key)+`"}`)); status != 204 {
+			s.Fatalf("giving the key: %d %s", status, text)
+		}
+	}
+	proof := s.proof(c, key)
+	status, done := s.json(phone, "/api/v1/link/confirm", key, map[string]any{
+		"ticket": scan["ticket"], "code": state["code"], "name": "Test <phone>", "box": "from the phone", "proof": proof,
+	})
 	if status != 200 {
 		s.Fatalf("confirm: %d %v", status, done)
+	}
+	if given, _ := done["key"].(string); given != "" {
+		if found, err := s.store.DeviceByToken(s.Context(), given); err == nil {
+			s.proofs[found.Space] = proof
+		}
 	}
 	if _, text, _ = s.do(c, "GET", "/link/status", "", nil); !strings.Contains(text, `"done"`) {
 		s.Fatalf("status after confirming: %s", text)
@@ -199,20 +194,95 @@ func (s *site) connect(c *http.Client, page, key string) map[string]any {
 	return done
 }
 
+var publicKey = base64.StdEncoding.EncodeToString(make([]byte, 65))
+
+// proof is the one of the profile a QR code is about: that of the browser, or else of the phone.
+func (s *site) proof(c *http.Client, key string) string {
+	s.Helper()
+	at, _ := url.Parse(s.url)
+	for _, cookie := range c.Jar.Cookies(at) {
+		if cookie.Name == sessionCookie {
+			if found, err := s.store.SessionByToken(s.Context(), cookie.Value); err == nil {
+				return s.proofOf(found.Space)
+			}
+		}
+	}
+	if found, err := s.store.DeviceByToken(s.Context(), key); err == nil {
+		return s.proofOf(found.Space)
+	}
+	return newProof()
+}
+
+func (s *site) proofOf(space int64) string {
+	if s.proofs[space] == "" {
+		s.proofs[space] = newProof()
+	}
+	return s.proofs[space]
+}
+
+func newProof() string {
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	return base64.StdEncoding.EncodeToString(raw)
+}
+
 func example(t *testing.T) (id string, raw, packed []byte) {
 	t.Helper()
-	packed, err := os.ReadFile("../run/testdata/run-3.json.gz")
+	file, err := os.ReadFile("../run/testdata/run-3.json.gz")
 	if err != nil {
 		t.Fatal(err)
 	}
-	zip, err := gzip.NewReader(bytes.NewReader(packed))
+	zip, err := gzip.NewReader(bytes.NewReader(file))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if raw, err = io.ReadAll(zip); err != nil {
 		t.Fatal(err)
 	}
+	raw = boxed(t, raw)
+	packed = pack(raw, gzip.BestSpeed)
 	return regexp.MustCompile(`"id":"([0-9a-f-]{36})"`).FindStringSubmatch(string(raw))[1], raw, packed
+}
+
+// boxed is a run as phones and browsers send it.
+func boxed(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	parts, err := run.Divide(raw, "NL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := demo.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := store.Sealed{Schema: "pacer.sealed/v1", Open: parts.Open}
+	id := regexp.MustCompile(`"id":"([^"]+)"`).FindStringSubmatch(string(parts.Open))[1]
+	if x.Place, err = key.Seal("place", id, parts.Place); err != nil {
+		t.Fatal(err)
+	}
+	if x.Route, err = key.Seal("route", id, parts.Route); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// send imports a sealed run as files.js does, and gives what the server wanted.
+func (s *site) send(c *http.Client, id string, run []byte) map[string]any {
+	s.Helper()
+	status, want := s.json(c, "/settings/import", "", map[string]any{"ids": []string{id}})
+	if status != 200 {
+		s.Fatalf("import: %d %v", status, want)
+	}
+	if fresh, _ := want["new"].([]any); len(fresh) == 1 {
+		if status, text, _ := s.do(c, "PUT", "/settings/import/"+id, "", run); status != 204 {
+			s.Fatalf("import of the run: %d %s", status, text)
+		}
+	}
+	return want
 }
 
 func TestFromFirstPhoneToRestore(t *testing.T) {
@@ -233,7 +303,7 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 	if _, text, _ := s.do(phone, "GET", "/api/v1/runs", key, nil); strings.Count(text, id) != 1 {
 		t.Errorf("list: %s", text)
 	}
-	if _, text, _ := s.do(phone, "GET", "/api/v1/runs/"+id, key, nil); text != string(raw) {
+	if _, text, _ := s.do(phone, "GET", "/api/v1/runs/"+id, key, nil); strings.TrimSpace(text) != string(raw) {
 		t.Error("the run does not come back as it was sent")
 	}
 	if status, _, _ := s.do(phone, "PUT", "/api/v1/schedules", key, []byte(`[{"id":"a"}]`)); status != 204 {
@@ -249,7 +319,7 @@ func TestFromFirstPhoneToRestore(t *testing.T) {
 		t.Errorf("not logged in, but at %s", at)
 	}
 	s.connect(second, "/login", key)
-	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/settings"} {
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/sealed", "/settings"} {
 		if status, _, at := s.do(second, "GET", path, "", nil); status != 200 || at != path {
 			t.Errorf("%s: %d at %s", path, status, at)
 		}
@@ -305,7 +375,7 @@ func TestEveryoneSeesOnlyTheirOwn(t *testing.T) {
 	s.do(api, "PUT", "/api/v1/schedules", annas, []byte(`[{"id":"a"}]`))
 	s.do(anna, "POST", "/settings/units", "", []byte("distance=imperial"), "Content-Type", "application/x-www-form-urlencoded")
 
-	for _, path := range []string{"/runs/" + id, "/runs/" + id + "/download"} {
+	for _, path := range []string{"/runs/" + id, "/runs/" + id + "/sealed"} {
 		if status, _, _ := s.do(bo, "GET", path, "", nil); status != 404 {
 			t.Errorf("%s of someone else: %d", path, status)
 		}
@@ -389,14 +459,13 @@ func TestClosedForNewcomers(t *testing.T) {
 		t.Fatal("the first phone has to get in")
 	}
 	started := links.Start(link.Login, 0, "")
-	status, got := s.json(&http.Client{}, "/api/v1/link/scan", "", map[string]string{"token": started.Token})
+	_ = links.Offer(started.Browser, publicKey)
+	status, got := s.json(&http.Client{}, "/api/v1/link/scan", "", map[string]string{"token": started.Token, "publicKey": publicKey})
 	if status != 403 || got["error"] != "not_paired" {
 		t.Errorf("a newcomer: %d %v", status, got)
 	}
-	_, raw, _ := example(t)
-	body, kind := s.form("file", string(raw))
-	if _, _, at := s.do(s.browser(), "POST", "/restore", "", body, "Content-Type", kind); at != "/login" {
-		t.Errorf("a newcomer with a file ends at %s", at)
+	if status, _ := s.json(s.browser(), "/restore", "", map[string]string{"proof": newProof()}); status != 429 {
+		t.Errorf("a newcomer with a file: %d", status)
 	}
 	if key, _ := s.connect(c, "/settings/pair", "")["key"].(string); key == "" {
 		t.Error("a second phone of the same person has to work")
@@ -407,7 +476,7 @@ func TestStrangersGetNothing(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)
 	c := s.browser()
-	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/download", "/settings", "/settings/pair", "/settings/export"} {
+	for _, path := range []string{"/", "/runs", "/runs/" + id, "/runs/" + id + "/sealed", "/settings", "/settings/pair", "/settings/export"} {
 		if _, _, at := s.do(c, "GET", path, "", nil); at != "/login" {
 			t.Errorf("%s ends at %s", path, at)
 		}
@@ -500,56 +569,76 @@ func TestFilesWithoutAPhone(t *testing.T) {
 	c := s.browser()
 	s.enter(c)
 	id, raw, _ := example(t)
-	send := func(content []byte) (int, string) {
-		body, kind := s.form("file", string(content))
-		status, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind)
-		return status, text
-	}
-	if status, text := send(raw); status != 200 || !strings.Contains(text, "Runs: 1 imported.") {
-		t.Errorf("one run: %d", status)
+	if want := s.send(c, id, raw); want["known"] != 0.0 || want["back"] != 0.0 {
+		t.Errorf("one run: %v", want)
 	}
 	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
-	if !json.Valid([]byte(export)) || strings.Count(export, id) != 1 {
-		t.Fatal("the export is not whole")
+	if !json.Valid([]byte(export)) || strings.Count(export, id) != 1 || strings.Contains(export, `"lat"`) {
+		t.Fatal("the export is not whole, or not sealed")
 	}
-	if _, text := send([]byte(export)); !strings.Contains(text, "0 imported, 1 already here") {
-		t.Error("a second import should change nothing")
+	if want := s.send(c, id, raw); want["known"] != 1.0 {
+		t.Errorf("a second import should change nothing: %v", want)
 	}
 	s.trash(c, id)
-	if _, text := send([]byte(export)); !strings.Contains(text, "Runs: 1 imported.") {
-		t.Error("an import should bring back a deleted run")
+	if want := s.send(c, id, raw); want["back"] != 1.0 {
+		t.Errorf("an import should bring back a run from the trash: %v", want)
 	}
-	if _, text := send([]byte(`{"schema":"other"}`)); !strings.Contains(text, "not a Pacer export") {
-		t.Error("another file should be refused")
+	s.trash(c, id)
+	s.post(c, "/runs/trash/empty")
+	s.send(c, id, raw)
+	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
+		t.Errorf("an import should bring back a deleted run: %d", status)
 	}
-	if _, text := send([]byte(`{"schema":"pacer.export/v1","runs":[{}]}`)); !strings.Contains(text, "1 could not be read") {
-		t.Error("a damaged run should be counted")
+	if status, _ := s.json(c, "/settings/import", "", map[string]any{"ids": []string{"../x"}}); status != 422 {
+		t.Errorf("a strange id: %d", status)
+	}
+	for result, want := range map[string]string{
+		"1.0.0": "Runs: 1 imported.", "0.2.1.units.demo": "Runs: 0 imported, 2 already here, 1 could not be read. The units are now as in the file. Demo runs were left out.",
+		"other": "That is not a Pacer export.", "<b>": "", "1.x": "",
+	} {
+		if got := importMessage(result); got != want {
+			t.Errorf("%s: %q", result, got)
+		}
 	}
 }
 
 func TestStartFromAFile(t *testing.T) {
 	s := start(t)
 	id, raw, _ := example(t)
-	send := func(content string) (*http.Client, string, string) {
-		c := s.browser()
-		body, kind := s.form("file", content)
-		_, text, at := s.do(c, "POST", "/restore", "", body, "Content-Type", kind)
-		return c, text, at
-	}
-	for _, bad := range []string{"{}", `{"schema":"pacer.export/v1","runs":[]}`, `{"schema":"pacer.export/v1","runs":[{}]}`} {
-		if _, text, at := send(bad); at != "/login" || !strings.Contains(text, "not a Pacer export") {
-			t.Errorf("%q ends at %s", bad, at)
-		}
+	c, proof := s.browser(), newProof()
+	if status, _ := s.json(c, "/restore", "", map[string]string{"proof": "nonsense"}); status != 400 {
+		t.Errorf("without a key: %d", status)
 	}
 	if spaces, _ := s.store.Spaces(t.Context()); len(spaces) != 0 {
-		t.Fatal("a file without runs made a space")
+		t.Fatal("that made a profile")
 	}
-	c, text, at := send(string(raw))
-	if at != "/settings" || !strings.Contains(text, "Runs: 1 imported.") {
-		t.Errorf("restoring ended at %s", at)
+	if status, got := s.json(c, "/restore", "", map[string]string{"proof": proof}); status != 204 {
+		t.Fatalf("restoring: %d %v", status, got)
 	}
+	s.send(c, id, raw)
 	if status, _, _ := s.do(c, "GET", "/runs/"+id, "", nil); status != 200 {
 		t.Errorf("the restored run: %d", status)
+	}
+	if status, _ := s.json(s.browser(), "/recover", "", map[string]string{"proof": proof}); status != 200 {
+		t.Errorf("the recovery code of that profile: %d", status)
+	}
+}
+
+func TestOldAppsAreToldToUpdate(t *testing.T) {
+	s := start(t)
+	id, _, _ := example(t)
+	if status, text, _ := s.do(&http.Client{}, "PUT", "/api/v1/runs/"+id, s.phone(), []byte(`{"schema":"pacer.run/v1"}`)); status != 426 || !strings.Contains(text, "old_app") {
+		t.Errorf("a readable run: %d %s", status, text)
+	}
+}
+
+func TestOnlyWithHTTPS(t *testing.T) {
+	for address, fine := range map[string]bool{
+		"https://pacer.test": true, "http://localhost:8080": true, "http://pacer.test": false, "http://192.168.1.2:8080": false,
+	} {
+		if _, err := New(Config{BaseURL: address, Zone: time.UTC}, nil); (err == nil) != fine {
+			t.Errorf("%s: %v", address, err)
+		}
 	}
 }
 
@@ -615,8 +704,7 @@ func TestTrash(t *testing.T) {
 
 	// an import takes it out of the trash too
 	s.trash(c, id)
-	body, kind := s.form("file", string(raw))
-	if _, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind); !strings.Contains(text, "Runs: 1 imported.") {
+	if want := s.send(c, id, raw); want["back"] != 1.0 {
 		t.Error("the import did not bring it back")
 	}
 
@@ -635,17 +723,21 @@ func TestMovingToAnotherProfile(t *testing.T) {
 	api, here, there := &http.Client{}, s.browser(), s.browser()
 	key, _ := s.connect(here, "/login", "")["key"].(string)
 	s.do(api, "PUT", "/api/v1/runs/"+id, key, raw)
-	body, kind := s.form("file", string(raw))
-	s.do(there, "POST", "/restore", "", body, "Content-Type", kind)
+	proof := newProof()
+	s.json(there, "/restore", "", map[string]string{"proof": proof})
+	s.proofs[2] = proof
+	s.send(there, id, raw)
 
 	// a phone that is here already is told so
 	at := s.links.Start(link.Pair, 1, "")
-	if status, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token}); status != 409 || got["error"] != "same_profile" {
+	_ = s.links.Offer(at.Browser, publicKey)
+	if status, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token, "publicKey": publicKey}); status != 409 || got["error"] != "same_profile" {
 		t.Errorf("the same profile: %d %v", status, got)
 	}
 	// one of another profile gets to know that
 	at = s.links.Start(link.Pair, 2, "")
-	if _, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token}); got["move"] != true || got["kind"] != "pair" {
+	_ = s.links.Offer(at.Browser, publicKey)
+	if _, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token, "publicKey": publicKey}); got["move"] != true || got["kind"] != "pair" {
 		t.Errorf("another profile: %v", got)
 	}
 
@@ -702,29 +794,32 @@ func TestUnitsTravelWithTheFile(t *testing.T) {
 	if err := space.SaveUnits(t.Context(), store.Units{F: true}); err != nil {
 		t.Fatal(err)
 	}
-	send := func(content string) string {
-		body, kind := s.form("file", content)
-		_, text, _ := s.do(c, "POST", "/settings/import", "", body, "Content-Type", kind)
-		return text
+	send := func(units string) any {
+		_, want := s.json(c, "/settings/import", "", map[string]any{"ids": []string{}, "units": json.RawMessage(units)})
+		return want["units"]
 	}
 	// As the app writes it: without a temperature, so that one stays.
-	text := send(`{"schema":"pacer.export/v1","units":{"imperial":true,"speed":true,"h12":false,"date":"month"},"runs":[]}`)
+	changed := send(`{"imperial":true,"speed":true,"h12":false,"date":"month"}`)
 	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true, Date: store.MonthFirst}) {
 		t.Errorf("after an export of the app: %+v", got)
 	}
-	if !strings.Contains(text, "The units are now as in the file.") {
+	if changed != true {
 		t.Error("the change is not mentioned")
 	}
 	_, export, _ := s.do(c, "GET", "/settings/export", "", nil)
 	if err := space.SaveUnits(t.Context(), store.Units{}); err != nil {
 		t.Fatal(err)
 	}
-	send(`{"schema":"pacer.export/v1","runs":[]}`)
-	send(`{"schema":"pacer.export/v1","units":"odd","runs":[]}`)
+	send(`null`)
+	send(`"odd"`)
 	if got, _ := space.Units(t.Context()); got != (store.Units{Date: store.DayFirst}) {
 		t.Errorf("files without units changed them: %+v", got)
 	}
-	send(export)
+	var file struct{ Units json.RawMessage }
+	if err := json.Unmarshal([]byte(export), &file); err != nil {
+		t.Fatal(err)
+	}
+	send(string(file.Units))
 	if got, _ := space.Units(t.Context()); got != (store.Units{Imperial: true, Speed: true, F: true, Date: store.MonthFirst}) {
 		t.Errorf("after an export of the server: %+v", got)
 	}
@@ -775,5 +870,54 @@ func TestTexts(t *testing.T) {
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
+	}
+}
+
+func TestTheKeyComesAlong(t *testing.T) {
+	s := start(t)
+	api, c := &http.Client{}, s.browser()
+	if status, got := s.json(api, "/api/v1/link/scan", "", map[string]string{"token": "x"}); status != 426 || got["error"] != "old_app" {
+		t.Errorf("an app without encryption: %d %v", status, got)
+	}
+	done := s.connect(c, "/login", "")
+	key, _ := done["key"].(string)
+	if done["box"] != nil {
+		t.Error("the phone gave the key, and got one back")
+	}
+	if done = s.connect(c, "/settings/pair", ""); done["box"] != "from the browser" {
+		t.Errorf("a second phone got %v", done["box"])
+	}
+
+	// the settings know which key it is, and the code opens the profile
+	space := s.store.Space(1)
+	id, err := space.KeyID(t.Context())
+	if err != nil || len(id) != 16 {
+		t.Fatalf("key id %q, %v", id, err)
+	}
+	if _, text, _ := s.do(c, "GET", "/settings", "", nil); !strings.Contains(text, `data-key="`+id+`"`) || !strings.Contains(text, "data-recovery") {
+		t.Error("the settings do not know the key")
+	}
+	if _, text, _ := s.do(api, "GET", "/api/v1/status", key, nil); !strings.Contains(text, id) {
+		t.Errorf("status: %s", text)
+	}
+	fresh := s.browser()
+	if status, _ := s.json(fresh, "/recover", "", map[string]string{"proof": newProof()}); status != 404 {
+		t.Errorf("an unknown code: %d", status)
+	}
+	if status, _ := s.json(fresh, "/recover", "", map[string]string{"proof": s.proof(c, "")}); status != 200 {
+		t.Errorf("the right code: %d", status)
+	}
+	if _, _, at := s.do(fresh, "GET", "/settings", "", nil); at != "/settings" {
+		t.Error("the recovery code did not log in")
+	}
+
+	// nobody can put another key in its place
+	for proof, want := range map[string]int{s.proof(c, ""): 204, newProof(): 409, "nonsense": 400} {
+		if status, _, _ := s.do(api, "PUT", "/api/v1/key", key, []byte(`{"proof":"`+proof+`"}`)); status != want {
+			t.Errorf("a phone that says which key it has: %d, want %d", status, want)
+		}
+	}
+	if err := space.SetProof(t.Context(), "another"); !errors.Is(err, store.ErrOtherKey) {
+		t.Errorf("another key: %v", err)
 	}
 }

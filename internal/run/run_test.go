@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -133,7 +134,6 @@ func TestParseRefuses(t *testing.T) {
 		"ends early":     change(func(m map[string]any) { m["endTime"] = "2001-01-01T00:00:00Z" }),
 		"short column":   change(func(m map[string]any) { track(m)["lat"] = track(m)["lat"].([]any)[1:] }),
 		"short cadence":  change(func(m map[string]any) { track(m)["cadenceSpm"] = []any{1.0} }),
-		"off the earth":  change(func(m map[string]any) { track(m)["lat"].([]any)[0] = 91.0 }),
 		"back in time":   change(func(m map[string]any) { track(m)["t"].([]any)[0] = 1e12 }),
 		"unknown type":   change(func(m map[string]any) { m["segments"].([]any)[0].(map[string]any)["type"] = "SWIM" }),
 	} {
@@ -145,15 +145,110 @@ func TestParseRefuses(t *testing.T) {
 
 func TestEmptyTrack(t *testing.T) {
 	d := &Document{StartTime: time.Unix(0, 0), EndTime: time.Unix(60, 0)}
-	if d.Outline() != "" || len(d.Splits(1000)) != 0 || d.Steps() != 0 || len(d.Lines()) != 0 || len(d.PaceSeries()) != 0 {
+	if d.outline() != "" || len(d.Splits(1000)) != 0 || d.Steps() != 0 || len(d.PaceSeries()) != 0 {
 		t.Error("a run without points should have nothing to show")
 	}
 }
 
 func TestOutlineStaysInItsBox(t *testing.T) {
 	d, _ := load(t, "run-5")
-	outline := d.Outline()
+	outline := d.outline()
 	if !strings.HasPrefix(outline, "M") || strings.Contains(outline, "-") || strings.Contains(outline, "NaN") {
 		t.Errorf("odd outline %.60s", outline)
+	}
+}
+
+func TestSplitsWithoutPositions(t *testing.T) {
+	for _, name := range []string{"run-3", "run-5"} {
+		d, raw := load(t, name)
+		parts, err := Divide(raw, "NL")
+		if err != nil {
+			t.Fatal(err)
+		}
+		open, err := ParseOpen(parts.Open)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := open.Splits(1000), d.Splits(1000)
+		if len(got) != len(want) || len(got) == 0 {
+			t.Fatalf("%s: %d splits, want %d", name, len(got), len(want))
+		}
+		for i := range got {
+			if off := got[i].Duration - want[i].Duration; off.Abs() > 200*time.Millisecond || math.Abs(got[i].DistanceM-want[i].DistanceM) > 1 {
+				t.Errorf("%s: split %d is %v, want %v", name, i+1, got[i], want[i])
+			}
+		}
+	}
+}
+
+func TestSpeedIncludesWalks(t *testing.T) {
+	d, _ := load(t, "run-3")
+	pace, speed := d.PaceSeries(), d.SpeedSeries()
+	if len(pace) != len(speed) {
+		t.Fatalf("%d and %d samples", len(pace), len(speed))
+	}
+	walking := 0
+	for i := range speed {
+		switch {
+		case pace[i].V == nil && speed[i].V != nil:
+			walking++
+		case pace[i].V != nil && (speed[i].V == nil || math.Abs(3600 / *pace[i].V - *speed[i].V) > 1e-6):
+			t.Fatalf("sample %d is another speed", i)
+		}
+	}
+	if walking == 0 {
+		t.Error("the walks are not in it")
+	}
+}
+
+// The website and the app split the same example.
+func TestSplitAsTheAppDoes(t *testing.T) {
+	raw, err := os.ReadFile("../web/testdata/run-parts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example struct {
+		Country string
+		Run     json.RawMessage
+		Parts   struct{ Open, Place, Route any }
+	}
+	if err := json.Unmarshal(raw, &example); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := Divide(example.Run, example.Country)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pair := range map[string][2]any{
+		"open": {parts.Open, example.Parts.Open}, "place": {parts.Place, example.Parts.Place}, "route": {parts.Route, example.Parts.Route},
+	} {
+		var got any
+		if err := json.Unmarshal(pair[0].([]byte), &got); err != nil || !reflect.DeepEqual(got, pair[1]) {
+			t.Errorf("the %s part differs, %v", name, err)
+		}
+	}
+}
+
+func TestParseOpenRefusesWhatTellsAPlace(t *testing.T) {
+	_, raw := load(t, "run-3")
+	parts, err := Divide(raw, "NL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseOpen(raw); err == nil {
+		t.Error("a whole run was accepted")
+	}
+	for _, bad := range []map[string]any{
+		{"name": "x"}, {"weather": map[string]any{}}, {"country": "NL"}, {"schema": Whole}, {"track": map[string]any{"t": []int{}, "lat": []int{}}},
+	} {
+		if changed, err := Put(parts.Open, bad); err != nil {
+			t.Fatal(err)
+		} else if _, err := ParseOpen(changed); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+	back, err := Put(parts.Open, map[string]any{"namedAt": At(5), "plan": nil})
+	if d, bad := ParseOpen(back); err != nil || bad != nil || d.Named() != 5 || d.Plan != nil {
+		t.Errorf("changed: %v, %v", err, bad)
 	}
 }

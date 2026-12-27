@@ -44,6 +44,7 @@ var (
 	ErrGone      = errors.New("this code has expired or was already scanned")
 	ErrWrongCode = errors.New("that code is not right")
 	ErrNotPaired = errors.New("this phone is not paired yet")
+	ErrNoKey     = errors.New("the key of the profile did not come along")
 	ErrSame      = errors.New("this phone is in this profile already")
 )
 
@@ -58,6 +59,12 @@ type Link struct {
 	Space   int64  // that the browser is logged in to, or gets logged in to
 	Device  int64  // the phone that completed it
 	Expires time.Time
+
+	// The public halves of the pairs that phone and browser made, and the key of the profile in a box that only the two
+	// of them can open: the phone gives it when it logs a browser in, the browser when it adds a phone.
+	BrowserKey string
+	PhoneKey   string
+	Box        string
 
 	ticket string // for the phone that scanned
 	phone  int64  // that phone, when paired
@@ -93,6 +100,34 @@ func (l *Links) Start(kind Kind, space int64, agent string) Link {
 type Phone struct {
 	ID    int64
 	Space int64 // that it is connected to, 0 when it disconnected itself
+	Key   string
+	Bare  bool // it does not have the key of its profile
+}
+
+// Offer takes the public key of a browser, before its QR code is shown.
+func (l *Links) Offer(browser, key string) error {
+	return l.with(browser, Waiting, func(x *Link) { x.BrowserKey = key })
+}
+
+// Give takes the box from a browser that adds a phone. The phone gets it for the right code.
+func (l *Links) Give(browser, box string) error {
+	return l.with(browser, Scanned, func(x *Link) {
+		if x.Kind == Pair {
+			x.Box = box
+		}
+	})
+}
+
+func (l *Links) with(browser string, state State, work func(*Link)) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep()
+	found := l.find(func(x *Link) string { return x.Browser }, browser)
+	if found == nil || found.State != state {
+		return ErrGone
+	}
+	work(found)
+	return nil
 }
 
 // Scan is the phone reading the QR code. One that is new can only log in when newcomers are welcome. It works once per
@@ -102,13 +137,13 @@ func (l *Links) Scan(token string, phone Phone, newcomers bool) (ticket string, 
 	defer l.mu.Unlock()
 	l.sweep()
 	found := l.find(func(x *Link) string { return x.Token }, token)
-	if found == nil || found.State != Waiting {
+	if found == nil || found.State != Waiting || found.BrowserKey == "" {
 		return "", Link{}, ErrGone
 	}
 	if found.Kind == Login && phone.ID == 0 && !newcomers {
 		return "", Link{}, ErrNotPaired
 	}
-	if found.Kind == Pair && phone.Space == found.Space {
+	if found.Kind == Pair && phone.Space == found.Space && !phone.Bare {
 		return "", Link{}, ErrSame // the code still works for another phone
 	}
 	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -119,12 +154,13 @@ func (l *Links) Scan(token string, phone Phone, newcomers bool) (ticket string, 
 	found.Code = fmt.Sprintf("%06d", number)
 	found.ticket = rand.Text()
 	found.phone = phone.ID
+	found.PhoneKey = phone.Key
 	return found.ticket, *found, nil
 }
 
-// Confirm checks the typed code. complete runs when it is right and returns the space and the phone; the link is
+// Confirm checks the typed code, and takes the box of a phone that logs a browser in. complete runs when it is right and returns the space and the phone; the link is
 // done after that.
-func (l *Links) Confirm(ticket, code string, device int64, complete func(Link) (space, phone int64, err error)) error {
+func (l *Links) Confirm(ticket, code, box string, device int64, complete func(Link) (space, phone int64, err error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
@@ -139,6 +175,9 @@ func (l *Links) Confirm(ticket, code string, device int64, complete func(Link) (
 			return ErrGone
 		}
 		return ErrWrongCode
+	}
+	if found.Kind == Login {
+		found.Box = box
 	}
 	space, phone, err := complete(*found)
 	if err != nil {

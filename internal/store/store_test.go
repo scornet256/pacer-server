@@ -47,11 +47,10 @@ PRAGMA user_version = 2;`} {
 		if rows, err := space.Runs(ctx); err != nil || len(rows) != 2 || rows[0].ID != "b" || rows[1].DistanceM != 1000 {
 			t.Errorf("runs: %+v, %v", rows, err)
 		}
-		if w, err := space.Weather(ctx, "b"); err != nil || w == nil || w.TempC != 4 {
-			t.Errorf("weather: %+v, %v", w, err)
-		}
-		if todo, err := s.WithoutWeather(ctx); err != nil || len(todo) != 1 {
-			t.Errorf("without weather: %v, %v", todo, err)
+		var weather string
+		if err := s.db.QueryRow("SELECT group_concat(id || coalesce(weather, '-') ORDER BY id) FROM readable JOIN runs ON n = run").
+			Scan(&weather); err != nil || weather != `a-,b{"tempC":4}` {
+			t.Errorf("weather: %s, %v", weather, err)
 		}
 		if u, err := space.Units(ctx); err != nil || !u.Imperial {
 			t.Errorf("units: %+v, %v", u, err)
@@ -98,13 +97,13 @@ func TestTrashIsKeptThirtyDays(t *testing.T) {
 	for id, trashed := range map[string]any{
 		"kept": nil, "fresh": now.Add(-29 * day).UnixMilli(), "old": now.Add(-30*day - time.Minute).UnixMilli(),
 	} {
-		if _, err := s.db.Exec(`INSERT INTO runs (space, id, start, name, schedule, distance_m, run_distance_m, duration_s,
-			moving_s, breaks, outline, uploaded, trashed) VALUES (?, ?, 1, '', '', 1, 1, 1, 1, 0, '', 1, ?)`,
+		if _, err := s.db.Exec(`INSERT INTO runs (space, id, start, schedule, distance_m, run_distance_m, duration_s,
+			moving_s, breaks, uploaded, trashed) VALUES (?, ?, 1, '', 1, 1, 1, 1, 0, 1, ?)`,
 			space.ID, id, trashed); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.db.Exec("INSERT INTO documents SELECT n, x'00' FROM runs"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO documents (run, document) SELECT n, x'00' FROM runs"); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.EraseOld(ctx); err != nil || n != 1 {

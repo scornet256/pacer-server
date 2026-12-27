@@ -13,6 +13,7 @@ var icons = map[string]string{
 	"trash":   `<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>`,
 	"exit":    `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
 	"pencil":  `<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5"/>`,
+	"key":     `<circle cx="8" cy="15" r="4"/><path d="M11 12l8.500-8.500M16 7l3 3M13.500 9.500l2 2"/>`,
 	"look":    `<path d="M2.5 12S6 5.5 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.500"/>`,
 	"screen":  `<rect x="3" y="5" width="18" height="12" rx="1.500"/><path d="M9 21h6"/>`,
 }

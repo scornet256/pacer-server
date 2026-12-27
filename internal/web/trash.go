@@ -53,7 +53,6 @@ func (w *server) toTrash(rw http.ResponseWriter, r *http.Request) {
 
 func (w *server) fromTrash(rw http.ResponseWriter, r *http.Request) {
 	w.choice(rw, r, "/runs/trash?restored", w.space(r).FromTrash)
-	w.added() // the weather may be missing
 }
 
 func (w *server) erase(rw http.ResponseWriter, r *http.Request) {

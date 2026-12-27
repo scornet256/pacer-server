@@ -1,10 +1,10 @@
 {{ define "layout" }}tiles-center{{ end }}
 {{ define "main" }}
-<section class="block link" data-link data-seconds="{{ .Data.Seconds }}">
+<section class="block link" data-link="{{ .Data.Kind }}" data-address="{{ .Data.Address }}" data-seconds="{{ .Data.Seconds }}">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer {{ if eq .Data.Kind "pair" }}pair{{ else }}login{{ end }}</span></div>
   <div class="link-body">
     <div class="link-code">
-      <svg class="qr" viewBox="0 0 {{ .Data.Size }} {{ .Data.Size }}" role="img" aria-label="QR code to scan with Pacer" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#0a0d14" d="{{ .Data.Squares }}"/></svg>
+      <svg class="qr" role="img" aria-label="QR code to scan with Pacer" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#0a0d14"/></svg>
       <div class="digits" aria-live="assertive" hidden></div>
       <div class="link-over" hidden><p>This code has expired.</p><a class="button is-primary" href="">new code</a></div>
     </div>
@@ -16,18 +16,22 @@
         <li data-step="scanned">Type the 6 digits that appear here into the app.</li>
         <li data-step="done">{{ if eq .Data.Kind "pair" }}Your runs start to sync.{{ else }}This browser is logged in.{{ end }}</li>
       </ol>
-      <p class="link-app"><a class="button is-primary" href="{{ .Data.App }}">open Pacer on this phone</a></p>
+      <p class="link-app"><a class="button is-primary" href="">open Pacer on this phone</a></p>
       <p class="link-left"><span class="hc"></span></p>
       {{ if eq .Data.Kind "pair" }}<p class="link-help">This phone joins your runs. Someone else's phone? Let them scan the code of the login page, for a place of their own.</p>
       {{ else if .Data.Newcomers }}<p class="link-help">New here? Your phone gets a place of its own, that only you see.</p>
-      <form class="link-file" method="post" action="/restore" enctype="multipart/form-data" data-instant>
+      <form class="link-file" data-restore>
         <label>{{ icon "restore" }}<span>No phone at hand? <strong>Start from a backup file</strong></span><input type="file" name="file" accept=".json,.gz,application/json,application/gzip" required></label>
-        <noscript><button class="button">send</button></noscript>
       </form>{{ end }}
-      {{ if eq .Data.Kind "login" }}<form class="link-demo" method="post" action="/demo"><button>{{ icon "look" }}<span>Just curious? <strong>Look around with demo runs</strong></span></button></form>{{ end }}
-      {{ with .Data.Message }}<p class="k-red" role="alert">{{ . }}</p>{{ end }}
+      {{ if eq .Data.Kind "login" }}<details class="link-recover">
+        <summary>{{ icon "key" }}<span>Lost your phone? <strong>Use your recovery code</strong></span></summary>
+        <form data-recover><input name="code" aria-label="Recovery code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="button is-primary">open my runs</button><p class="k-red" role="alert"></p></form>
+      </details>
+      <form class="link-demo" method="post" action="/demo"><button>{{ icon "look" }}<span>Just curious? <strong>Look around with demo runs</strong></span></button></form>{{ end }}
+      <p class="k-red" role="alert" data-said{{ if not .Data.Message }} hidden{{ end }}>{{ .Data.Message }}</p>
     </div>
   </div>
 </section>
-<script src="/static/link.js?v={{ .Assets }}" defer></script>
+<script type="module" src="/static/at/{{ .Assets }}/link.js"></script>
+<script type="module" src="/static/at/{{ .Assets }}/files.js"></script>
 {{ end }}

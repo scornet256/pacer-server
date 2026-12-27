@@ -48,6 +48,12 @@ func apiFail(rw http.ResponseWriter, err error) {
 		problem(rw, http.StatusForbidden, "wrong_code", err.Error())
 	case errors.Is(err, link.ErrNotPaired):
 		problem(rw, http.StatusForbidden, "not_paired", err.Error())
+	case errors.Is(err, link.ErrNoKey):
+		problem(rw, http.StatusConflict, "no_key", err.Error())
+	case errors.Is(err, store.ErrOtherKey):
+		problem(rw, http.StatusConflict, "other_key", err.Error())
+	case errors.Is(err, store.ErrNotSealed), errors.Is(err, store.ErrOnlyDemo):
+		problem(rw, http.StatusUnprocessableEntity, "bad_run", err.Error())
 	case errors.Is(err, link.ErrSame):
 		problem(rw, http.StatusConflict, "same_profile", err.Error())
 	case errors.Is(err, store.ErrFull):
@@ -108,8 +114,14 @@ func small[T any](rw http.ResponseWriter, r *http.Request) (value T, ok bool) {
 func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 	body, ok := small[struct {
 		Token string `json:"token"`
+		Key   string `json:"publicKey"`
+		Bare  bool   `json:"needsKey"`
 	}](rw, r)
 	if !ok {
+		return
+	}
+	if !isPublicKey(body.Key) {
+		problem(rw, http.StatusUpgradeRequired, "old_app", "this needs a newer version of Pacer")
 		return
 	}
 	device, err := w.device(r)
@@ -122,7 +134,7 @@ func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 		apiFail(rw, err)
 		return
 	}
-	scanner := link.Phone{ID: device.ID, Space: device.Space}
+	scanner := link.Phone{ID: device.ID, Space: device.Space, Key: body.Key, Bare: body.Bare}
 	if device.Away {
 		scanner.Space = 0
 	}
@@ -135,8 +147,20 @@ func (w *server) apiScan(rw http.ResponseWriter, r *http.Request) {
 	if device.ID == 0 || device.Away {
 		kind = link.Pair // the phone needs a key first; the browser is logged in along with it
 	}
+	gives, keyID := "browser", ""
+	if found.Kind == link.Login {
+		gives = "phone"
+		if device.ID != 0 {
+			if keyID, err = w.store.Space(device.Space).KeyID(r.Context()); err != nil {
+				apiFail(rw, err)
+				return
+			}
+		}
+	}
 	answer(rw, http.StatusOK, map[string]any{
-		"ticket": ticket, "kind": kind, "move": kind == link.Pair && scanner.Space != 0, "browser": found.Agent, "server": w.host,
+		"ticket": ticket, "kind": kind, "browser": found.Agent, "server": w.host,
+		"move":      kind == link.Pair && scanner.Space != 0 && scanner.Space != found.Space,
+		"publicKey": found.BrowserKey, "gives": gives, "keyId": keyID,
 		"expiresInS": int(time.Until(found.Expires).Seconds()),
 	})
 }
@@ -146,6 +170,8 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 		Ticket string `json:"ticket"`
 		Code   string `json:"code"`
 		Name   string `json:"name"`
+		Box    string `json:"box"`
+		Proof  string `json:"proof"`
 	}](rw, r)
 	if !ok {
 		return
@@ -159,9 +185,20 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 {
 		name = "Phone"
 	}
-	key := ""
-	err = w.links.Confirm(body.Ticket, body.Code, device.ID, func(l link.Link) (space, id int64, err error) {
+	key, box := "", ""
+	err = w.links.Confirm(body.Ticket, body.Code, body.Box, device.ID, func(l link.Link) (space, id int64, err error) {
+		if l.Box == "" || l.Kind == link.Login && !isProof(body.Proof) {
+			return 0, 0, link.ErrNoKey
+		}
+		if l.Kind == link.Pair {
+			box = l.Box
+		} else if device.ID != 0 {
+			if err := w.store.Space(device.Space).SetProof(r.Context(), body.Proof); err != nil {
+				return 0, 0, err
+			}
+		}
 		switch {
+		case l.Kind == link.Pair && !device.Away && device.ID != 0 && device.Space == l.Space: // it only needed the key
 		case l.Kind == link.Pair && device.Away && device.Space == l.Space:
 			key, err = w.store.Space(l.Space).Return(r.Context(), device.ID, name)
 		case l.Kind == link.Pair:
@@ -175,6 +212,9 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return 0, 0, err
 			}
+			if err := own.SetProof(r.Context(), body.Proof); err != nil {
+				return 0, 0, errors.Join(err, own.Remove(r.Context()))
+			}
 			id, key, err = own.AddDevice(r.Context(), name)
 			return own.ID, id, err
 		case device.Away:
@@ -187,6 +227,9 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := map[string]string{"server": w.host}
+	if box != "" {
+		result["box"] = box
+	}
 	if key != "" {
 		result["key"] = key
 		slog.Info("phone paired", "name", name)
@@ -209,7 +252,12 @@ func (w *server) apiStatus(rw http.ResponseWriter, r *http.Request, p phone) {
 		apiFail(rw, err)
 		return
 	}
-	answer(rw, http.StatusOK, map[string]any{"server": w.host, "version": w.Version, "runs": runs})
+	id, err := p.KeyID(r.Context())
+	if err != nil {
+		apiFail(rw, err)
+		return
+	}
+	answer(rw, http.StatusOK, map[string]any{"server": w.host, "version": w.Version, "runs": runs, "keyId": id})
 }
 
 func (w *server) apiUnpair(rw http.ResponseWriter, r *http.Request, p phone) {
@@ -230,14 +278,14 @@ func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, p phone) {
 		ID        string    `json:"id"`
 		StartTime time.Time `json:"startTime"`
 		DistanceM float64   `json:"distanceM"`
-		Name      string    `json:"name,omitempty"`
 		NamedAt   time.Time `json:"namedAt,omitzero"`
+		Place     []byte    `json:"place,omitempty"` // for the name in it
 	}
 	list := make([]item, 0, len(rows))
 	for _, row := range rows {
 		one := item{ID: row.ID, StartTime: row.Start.UTC(), DistanceM: row.DistanceM}
 		if row.Named > 0 {
-			one.Name, one.NamedAt = row.Name, time.UnixMilli(row.Named).UTC()
+			one.Place, one.NamedAt = row.Place, run.At(row.Named)
 		}
 		list = append(list, one)
 	}
@@ -245,22 +293,35 @@ func (w *server) apiRuns(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, p phone) {
-	raw, err := p.Document(r.Context(), r.PathValue("id"))
+	x, err := p.Run(r.Context(), r.PathValue("id"))
 	if err != nil {
 		apiFail(rw, err)
 		return
 	}
-	rw.Header().Set("Content-Type", "application/json")
-	_, _ = rw.Write(raw)
+	answer(rw, http.StatusOK, x)
 }
 
 func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
+	x := sealed(rw, r)
+	if x == nil {
+		return
+	}
+	if err := p.SaveRun(r.Context(), x); err != nil {
+		apiFail(rw, err)
+		return
+	}
+	slog.Info("run received", "run", r.PathValue("id"), "device", p.device)
+	rw.WriteHeader(http.StatusNoContent)
+}
+
+// sealed reads the run in a request; nil when it is not a good one, and then the answer is out.
+func sealed(rw http.ResponseWriter, r *http.Request) *store.Sealed {
 	var body io.Reader = http.MaxBytesReader(rw, r.Body, maxRun)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		zip, err := gzip.NewReader(body)
 		if err != nil {
 			problem(rw, http.StatusBadRequest, "bad_request", "that is not gzip")
-			return
+			return nil
 		}
 		body = http.MaxBytesReader(rw, zip, maxRun)
 	}
@@ -272,24 +333,27 @@ func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
 		} else {
 			problem(rw, http.StatusBadRequest, "bad_request", "the run did not arrive whole")
 		}
-		return
+		return nil
 	}
-	doc, err := run.Parse(raw)
+	var x store.Sealed
+	if err := json.Unmarshal(raw, &x); err != nil {
+		problem(rw, http.StatusUnprocessableEntity, "bad_run", "that is not a run")
+		return nil
+	}
+	if x.Schema == run.Whole {
+		problem(rw, http.StatusUpgradeRequired, "old_app", "this needs a newer version of Pacer, that seals routes")
+		return nil
+	}
+	doc, err := x.Check()
 	if err != nil {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", err.Error())
-		return
+		return nil
 	}
 	if doc.ID != r.PathValue("id") {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", "the id in the run is not the one in the address")
-		return
+		return nil
 	}
-	if err := p.SaveRun(r.Context(), doc, raw); err != nil {
-		apiFail(rw, err)
-		return
-	}
-	w.added()
-	slog.Info("run received", "run", doc.ID, "device", p.device)
-	rw.WriteHeader(http.StatusNoContent)
+	return &x
 }
 
 func (w *server) apiSchedules(rw http.ResponseWriter, r *http.Request, p phone) {

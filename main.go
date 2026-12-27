@@ -18,7 +18,6 @@ import (
 	_ "time/tzdata"
 
 	"git.simoncor.net/golang/pacer-server/internal/store"
-	"git.simoncor.net/golang/pacer-server/internal/weather"
 	"git.simoncor.net/golang/pacer-server/internal/web"
 )
 
@@ -30,9 +29,7 @@ const usage = `usage: pacer-server [command]
   serve              run the website and the API (default)
   profiles           list the profiles: every person that uses this server has one
   login-link [profile]
-                     print a link that logs in once, for who lost the phone
-  import <file> [profile]
-                     add the runs of a Pacer export
+                     print a link that logs in once; it does not open any route
   health             exit 0 when the server on this machine answers
   version            print the version
 
@@ -41,7 +38,6 @@ environment:
   PACER_URL          address people and phones use, such as https://pacer.example.com (http://localhost:8080)
   PACER_DATA         folder for the database (./data)
   PACER_NEWCOMERS    off: phones that are new here do not get a profile of their own
-  PACER_WEATHER      off: do not look up the weather of runs at open-meteo.com
   TZ                 time zone for dates (Europe/Amsterdam)
 `
 
@@ -66,11 +62,6 @@ func command(args []string) error {
 		return withStore(func(s *store.Store) error { return listSpaces(ctx, s) })
 	case "login-link":
 		return withStore(func(s *store.Store) error { return loginLink(ctx, s, args[1:]) })
-	case "import":
-		if len(args) < 2 {
-			return errors.New("import needs a file")
-		}
-		return withStore(func(s *store.Store) error { return importFile(ctx, s, args[1], args[2:]) })
 	case "health":
 		return health(ctx)
 	case "version":
@@ -108,29 +99,12 @@ func serve(ctx context.Context) error {
 			return err
 		}
 		base := env("PACER_URL", "http://localhost:8080")
-		wake := make(chan struct{}, 1)
-		added := func() {
-			select {
-			case wake <- struct{}{}:
-			default: // it is on its way already
-			}
-		}
 		// On its own context: it has to be done before the database closes.
 		background, cancel := context.WithCancel(ctx)
 		var work sync.WaitGroup
 		defer func() { cancel(); work.Wait() }()
 		work.Go(func() { cleanUp(background, s) })
-		work.Go(func() {
-			if n, err := s.FindCountries(background); err != nil && background.Err() == nil {
-				slog.Error("looking up countries failed", "error", err)
-			} else if n > 0 {
-				slog.Info("countries of older runs added", "runs", n)
-			}
-		})
-		if env("PACER_WEATHER", "on") != "off" {
-			work.Go(func() { weather.New().Keep(background, s, wake) })
-		}
-		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version, Added: added,
+		handler, err := web.New(web.Config{BaseURL: base, Zone: zone, Version: version,
 			Closed: env("PACER_NEWCOMERS", "on") == "off"}, s)
 		if err != nil {
 			return err
@@ -215,37 +189,6 @@ func loginLink(ctx context.Context, s *store.Store, args []string) error {
 		fmt.Printf("%s/enter?code=%s\n\nIt works once, for a day.\n", env("PACER_URL", "http://localhost:8080"), code)
 	}
 	return err
-}
-
-func importFile(ctx context.Context, s *store.Store, name string, args []string) error {
-	file, err := os.Open(name) //nolint:gosec // the file the user named
-	if err != nil {
-		return err
-	}
-	defer func() { _ = file.Close() }()
-	bundle, err := store.ReadBundle(file, 1<<30)
-	if err != nil {
-		return err
-	}
-	spaces, err := s.Spaces(ctx)
-	if err != nil {
-		return err
-	}
-	var space *store.Space
-	if len(spaces) == 0 && len(args) == 0 {
-		space, err = s.NewSpace(ctx)
-	} else {
-		space, err = pick(ctx, s, args)
-	}
-	if err != nil {
-		return err
-	}
-	done, err := space.Import(ctx, bundle)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("%d runs imported, %d already here, %d could not be read\n", done.Added, done.Known, done.Refused)
-	return nil
 }
 
 func health(ctx context.Context) error {

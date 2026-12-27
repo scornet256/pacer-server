@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
+	"git.simoncor.net/golang/pacer-server/internal/demo"
 	"git.simoncor.net/golang/pacer-server/internal/link"
 	"git.simoncor.net/golang/pacer-server/internal/store"
 )
@@ -33,8 +33,7 @@ type Config struct {
 	BaseURL string
 	Zone    *time.Location
 	Version string
-	Added   func() // called when runs came in
-	Closed  bool   // no space for phones that are new here
+	Closed  bool // no space for phones that are new here
 }
 
 type server struct {
@@ -46,11 +45,14 @@ type server struct {
 	links  *link.Links
 	pages  map[string]*template.Template
 
-	restoring sync.Mutex // one file from a stranger at a time
+	demoKey string // its id
 }
 
 // New builds the handler for everything.
 func New(config Config, s *store.Store) (http.Handler, error) {
+	if at, err := url.Parse(config.BaseURL); err == nil && at.Scheme == "http" && at.Hostname() != "localhost" {
+		return nil, errors.New("PACER_URL needs https: browsers only encrypt with that")
+	}
 	handler, _, err := build(config, s)
 	return handler, err
 }
@@ -79,10 +81,19 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	if err := w.parse(); err != nil {
 		return nil, nil, err
 	}
+	key, err := demo.Key()
+	if err != nil {
+		return nil, nil, err
+	}
+	w.demoKey = store.KeyID(key.Proof)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("ok\n")) })
 	mux.Handle("GET /static/", http.StripPrefix("/static/", assets))
+	// Modules import each other by name, so for them the version is in the path.
+	mux.Handle("GET /static/at/{version}/", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		http.StripPrefix("/static/at/"+r.PathValue("version")+"/", assets).ServeHTTP(rw, r)
+	}))
 	mux.HandleFunc("GET /robots.txt", func(rw http.ResponseWriter, _ *http.Request) {
 		_, _ = rw.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
@@ -93,12 +104,15 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.HandleFunc("GET /enter", w.enter)
 	mux.HandleFunc("GET /link", w.linkOpened)
 	mux.HandleFunc("GET /link/status", w.linkStatus)
+	mux.HandleFunc("POST /link/key", w.linkKey)
+	mux.Handle("POST /link/box", w.user(w.linkBox))
+	mux.HandleFunc("POST /recover", w.recoverProfile)
 
 	mux.Handle("GET /{$}", w.user(w.home))
 	mux.Handle("GET /runs", w.user(w.runs))
 	mux.Handle("GET /runs/{id}", w.user(w.run))
-	mux.Handle("POST /runs/{id}/name", w.user(w.rename))
-	mux.Handle("GET /runs/{id}/download", w.user(w.download))
+	mux.Handle("POST /runs/{id}/place", w.user(w.place))
+	mux.Handle("GET /runs/{id}/sealed", w.user(w.sealedRun))
 	mux.Handle("GET /runs/trash", w.user(w.trash))
 	mux.Handle("POST /runs/trash", w.user(w.toTrash))
 	mux.Handle("POST /runs/trash/restore", w.user(w.fromTrash))
@@ -107,7 +121,8 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("GET /settings", w.user(w.settings))
 	mux.Handle("POST /settings/units", w.user(w.saveUnits))
 	mux.Handle("GET /settings/export", w.user(w.export))
-	mux.Handle("POST /settings/import", w.user(w.importRuns))
+	mux.Handle("POST /settings/import", w.user(w.prepareImport))
+	mux.Handle("PUT /settings/import/{id}", w.user(w.importRun))
 	mux.Handle("GET /settings/pair", w.user(w.real(w.pair)))
 	mux.Handle("POST /settings/phones/{id}/remove", w.user(w.removeDevice))
 	mux.Handle("POST /settings/browsers/{id}/remove", w.user(w.removeSession))
@@ -118,10 +133,14 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.HandleFunc("POST /api/v1/link/scan", w.apiScan)
 	mux.HandleFunc("POST /api/v1/link/confirm", w.apiConfirm)
 	mux.Handle("GET /api/v1/status", w.phone(w.apiStatus))
+	mux.Handle("PUT /api/v1/key", w.phone(w.apiSaveKey))
 	mux.Handle("DELETE /api/v1/device", w.phone(w.apiUnpair))
 	mux.Handle("GET /api/v1/runs", w.phone(w.apiRuns))
 	mux.Handle("GET /api/v1/runs/{id}", w.phone(w.apiRun))
 	mux.Handle("PUT /api/v1/runs/{id}", w.phone(w.apiSaveRun))
+	mux.Handle("GET /api/v1/readable", w.phone(w.apiReadables))
+	mux.Handle("GET /api/v1/readable/{id}", w.phone(w.apiReadable))
+	mux.Handle("PUT /api/v1/readable/{id}", w.phone(w.apiSealReadable))
 	mux.Handle("GET /api/v1/schedules", w.phone(w.apiSchedules))
 	mux.Handle("PUT /api/v1/schedules", w.phone(w.apiSaveSchedules))
 	mux.HandleFunc("/api/", func(rw http.ResponseWriter, _ *http.Request) {

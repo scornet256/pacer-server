@@ -39,21 +39,21 @@
     {{ range $i, $r := .Data.Latest }}
     <li class="commit" style="--c: var({{ if $r.Schedule }}--blue{{ else }}--green{{ end }})">
       <span class="node{{ if eq $i 0 }} node-head{{ end }}" aria-hidden="true"></span>
-      <a class="commit-card run-card" href="/runs/{{ .ID }}">
+      <a class="commit-card run-card" href="/runs/{{ .ID }}" data-run="{{ .ID }}" data-place="{{ .Box }}">
         <div>
           <div class="commit-head">
             <span class="hash">{{ hash .ID }}</span>
             {{ if eq $i 0 }}<span class="ref ref-head">HEAD → latest</span>{{ end }}
             <span class="period">{{ $.U.Day .Start }}, {{ $.U.Time .Start }}</span>{{ template "demo" .Demo }}
           </div>
-          <div class="subject">{{ template "country" .Country }}{{ $.U.Distance .DistanceM }} {{ $.U.Unit }} <span class="in">in</span> {{ clock .DurationS }}</div>
+          <div class="subject">{{ template "country" }}{{ $.U.Distance .DistanceM }} {{ $.U.Unit }} <span class="in">in</span> {{ clock .DurationS }}</div>
           <div class="stack">
             <span class="chip">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
-            <span class="chip">{{ or .Name .Schedule "free run" }}</span>
+            <span class="chip" data-name>{{ or .Schedule "free run" }}</span>
             {{ if .Breaks }}<span class="chip">{{ .Breaks }} {{ if eq .Breaks 1 }}break{{ else }}breaks{{ end }}</span>{{ end }}
           </div>
         </div>
-        {{ with .Outline }}{{ template "shape" . }}{{ end }}
+        {{ template "shape" }}
       </a>
     </li>
     {{ end }}
