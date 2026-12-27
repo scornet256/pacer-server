@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"sync"
@@ -119,15 +118,18 @@ type later struct {
 	http.ResponseWriter
 
 	status int
-	body   bytes.Buffer
+	body   []byte
 }
 
 func (l *later) WriteHeader(status int) { l.status = status }
 
-func (l *later) Write(p []byte) (int, error) { return l.body.Write(p) }
+func (l *later) Write(p []byte) (int, error) {
+	l.body = append(l.body, p...)
+	return len(p), nil
+}
 
 // heavy is for answers that can be large: only a few are made at a time, and they go out when that is over. So a slow
-// visitor does not keep others waiting, and many of them do not take all memory.
+// visitor does not keep others waiting. The memory is taken before the work starts, as after it the harm is done.
 func (w *server) heavy(rw http.ResponseWriter, r *http.Request, space int64, refuse func(error), work func(http.ResponseWriter)) {
 	done, ok := w.limits.start(space)
 	if !ok {
@@ -139,22 +141,34 @@ func (w *server) heavy(rw http.ResponseWriter, r *http.Request, space int64, ref
 	if !ok {
 		return
 	}
+	needs, err := w.needs(r, space)
+	if err == nil && !w.limits.hold(needs) {
+		err = store.ErrBusy
+	}
+	if err != nil {
+		turn()
+		refuse(err)
+		return
+	}
 	out := &later{ResponseWriter: rw, status: http.StatusOK}
 	func() {
 		defer turn()
+		defer func() { w.limits.hold(min(0, len(out.body)-needs)) }() // what goes out is what stays in memory
 		work(out)
 	}()
-	size := out.body.Len()
-	if !w.limits.hold(size) {
-		for _, name := range []string{"Content-Length", "Content-Encoding", "Content-Type"} {
-			rw.Header().Del(name)
-		}
-		refuse(store.ErrBusy)
-		return
-	}
-	defer w.limits.hold(-size)
+	defer w.limits.hold(-min(needs, len(out.body)))
 	rw.WriteHeader(out.status)
-	_, _ = rw.Write(out.body.Bytes())
+	_, _ = rw.Write(out.body)
+}
+
+// needs estimates the memory for a page or answer of a profile. The largest profile there can be fits, on its own.
+func (w *server) needs(r *http.Request, space int64) (int, error) {
+	if id := r.PathValue("id"); id != "" {
+		open, route, err := w.store.Space(space).RunWeight(r.Context(), id)
+		return min(memory, 1<<20+4*open+3*route), err
+	}
+	runs, boxes, err := w.store.Space(space).Weight(r.Context())
+	return min(memory, 64<<10+runs<<10+3*boxes), err
 }
 
 // list is for requests with the ids of many runs: they count for the profile and for the memory there is.

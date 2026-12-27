@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +149,32 @@ func TestListsOfRunsAreLimited(t *testing.T) {
 	s.limits.hold(-memory)
 	if got := send("/settings/import", `{"ids":[]}`, isJSON); got != http.StatusOK || s.limits.held != 0 || len(s.limits.work) != 0 {
 		t.Errorf("after that: %d, %d held", got, s.limits.held)
+	}
+}
+
+func TestAPageTakesItsMemoryBeforeItIsMade(t *testing.T) {
+	s := start(t)
+	c := s.browser()
+	s.post(c, "/demo")
+	w := &server{store: s.store, limits: newLimits()}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/runs", nil)
+	made, refused := 0, 0
+	page := func() {
+		w.heavy(httptest.NewRecorder(), r, 1, func(error) { refused++ }, func(rw http.ResponseWriter) {
+			made++
+			if w.limits.held < 64<<10 {
+				t.Errorf("only %d held", w.limits.held)
+			}
+			_, _ = rw.Write([]byte("a page"))
+		})
+	}
+	page()
+	if made != 1 || refused != 0 || w.limits.held != 0 {
+		t.Errorf("made %d, refused %d, held %d", made, refused, w.limits.held)
+	}
+	w.limits.hold(memory)
+	page()
+	if made != 1 || refused != 1 || w.limits.held != memory || len(w.limits.reading) != 0 {
+		t.Errorf("without memory: made %d, refused %d, held %d", made, refused, w.limits.held)
 	}
 }

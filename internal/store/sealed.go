@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +20,7 @@ import (
 const sealedSchema = "pacer.sealed/v1"
 
 const (
-	maxPlace = 8 << 10 // a long name with a full outline is about 2 KB, and lists have the box of every run
+	maxPlace = 4 << 10 // a long name with a full outline is about 2 KB, and lists have the box of every run
 	maxRuns  = 10_000  // of a profile, a run every day for 27 years
 )
 
@@ -130,6 +131,27 @@ func (s *Space) grow(ctx context.Context, tx *sql.Tx, by int) error {
 		err = ErrFull
 	}
 	return err
+}
+
+// Weight is how many runs there are, also in the trash, and how large the boxes for lists are together.
+func (s *Space) Weight(ctx context.Context) (runs, boxes int, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT count(*), coalesce(sum(length(place)), 0) FROM runs WHERE space = ?", s.ID).Scan(&runs, &boxes)
+	return runs, boxes, err
+}
+
+// RunWeight is how large the open part of a run is when it is unpacked, and how large its route is. Both are 0 when there
+// is no such run, or it is one of the demo.
+func (s *Space) RunWeight(ctx context.Context, id string) (open, route int, err error) {
+	var tail []byte
+	err = s.db.QueryRowContext(ctx, `SELECT substr(document, -4), coalesce(length(route), 0) FROM documents JOIN runs ON n = run
+		WHERE space = ? AND id = ?`, s.ID, id).Scan(&tail, &route)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if len(tail) == 4 { // gzip ends with the size
+		open = int(binary.LittleEndian.Uint32(tail))
+	}
+	return open, route, err
 }
 
 // SetPlace takes the box with another name in it. A phone may have a clock that is ahead, and still the last choice wins.

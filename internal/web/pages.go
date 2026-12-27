@@ -109,22 +109,32 @@ func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name 
 		p.KeyID, p.Code = w.demoKey, demo.Code
 	}
 	var out bytes.Buffer
-	if err := w.pages[name].Execute(&out, p); err != nil {
+	var err error
+	small := takesGzip(r)
+	if small {
+		zip, _ := gzip.NewWriterLevel(&out, gzip.BestSpeed) // only fails for a level that does not exist
+		err = errors.Join(w.pages[name].Execute(zip, p), zip.Close())
+	} else {
+		err = w.pages[name].Execute(&out, p)
+	}
+	if err != nil {
 		slog.Error("page failed", "page", name, "error", err)
 		http.Error(rw, "something went wrong", http.StatusInternalServerError)
 		return
 	}
-	body := out.Bytes()
 	h := rw.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Vary", "Accept-Encoding")
-	if takesGzip(r) {
+	if small {
 		h.Set("Content-Encoding", "gzip")
-		body = pack(body, gzip.BestSpeed)
 	}
-	h.Set("Content-Length", strconv.Itoa(len(body)))
+	h.Set("Content-Length", strconv.Itoa(out.Len()))
 	rw.WriteHeader(status)
-	_, _ = rw.Write(body)
+	if l, ok := rw.(*later); ok {
+		l.body = out.Bytes() // instead of another copy
+		return
+	}
+	_, _ = rw.Write(out.Bytes())
 }
 
 func (w *server) fail(rw http.ResponseWriter, r *http.Request, err error) {

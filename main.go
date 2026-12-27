@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"syscall"
@@ -104,6 +105,9 @@ func serve(ctx context.Context) error {
 			return errors.New("PACER_STORAGE is a number of GB, such as 5")
 		}
 		s.SetMost(int64(size * (1 << 30)))
+		if os.Getenv("GOMEMLIMIT") == "" {
+			debug.SetMemoryLimit(512 << 20) // cleans up sooner above this, and gives memory back
+		}
 		base := env("PACER_URL", "http://localhost:8080")
 		// On its own context: it has to be done before the database closes.
 		background, cancel := context.WithCancel(ctx)

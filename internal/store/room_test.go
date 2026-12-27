@@ -92,11 +92,11 @@ func TestAnotherNameNeedsRoomToo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := space.SetPlace(ctx, doc.ID, box(8)); !errors.Is(err, ErrNotSealed) {
+	if err := space.SetPlace(ctx, doc.ID, box(4)); !errors.Is(err, ErrNotSealed) {
 		t.Errorf("a box that is too large: %v", err)
 	}
 	s.SetMost(1 << 10)
-	if err := space.SetPlace(ctx, doc.ID, box(7)); !errors.Is(err, ErrFull) {
+	if err := space.SetPlace(ctx, doc.ID, box(3)); !errors.Is(err, ErrFull) {
 		t.Errorf("a larger box in a full database: %v", err)
 	}
 	if err := space.SetPlace(ctx, doc.ID, box(1)); err != nil {
@@ -106,13 +106,13 @@ func TestAnotherNameNeedsRoomToo(t *testing.T) {
 		t.Errorf("the same run again: %v", err)
 	}
 	s.SetMost(1 << 30)
-	if err := space.SetPlace(ctx, doc.ID, box(7)); err != nil {
+	if err := space.SetPlace(ctx, doc.ID, box(3)); err != nil {
 		t.Errorf("when there is room: %v", err)
 	}
 	if err := space.SetPlace(ctx, "another", box(1)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a run that is not there: %v", err)
 	}
-	x.Place = box(8)
+	x.Place = box(4)
 	if err := space.SaveRun(ctx, x); !errors.Is(err, ErrNotSealed) {
 		t.Errorf("a run with a box that is too large: %v", err)
 	}
@@ -136,5 +136,28 @@ func TestAProfileHasSoManyRuns(t *testing.T) {
 		if err := space.SaveRun(t.Context(), x); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestWeight(t *testing.T) {
+	_, space, _ := open(t)
+	ctx := t.Context()
+	_, x := example(t)
+	x.Place = box(2)
+	if err := space.SaveRun(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := x.Check()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs, boxes, err := space.Weight(ctx); runs != 1 || boxes != len(x.Place) || err != nil {
+		t.Errorf("%d runs of %d, %v", runs, boxes, err)
+	}
+	if open, route, err := space.RunWeight(ctx, doc.ID); open != len(x.Open) || route != len(x.Route) || err != nil {
+		t.Errorf("open %d instead of %d, route %d instead of %d, %v", open, len(x.Open), route, len(x.Route), err)
+	}
+	if open, route, err := space.RunWeight(ctx, "another"); open != 0 || route != 0 || err != nil {
+		t.Errorf("no run: %d, %d, %v", open, route, err)
 	}
 }
