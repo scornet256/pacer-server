@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-const maxChoice = 4 << 20 // the ids of a hundred thousand runs
+const maxChoice = 512 << 10 // the ids of more runs than a profile can have
 
 // number reads a count from the address, 0 when there is none.
 func number(r *http.Request, name string) int {
@@ -34,7 +34,6 @@ func (w *server) trash(rw http.ResponseWriter, r *http.Request) {
 func (w *server) choice(rw http.ResponseWriter, r *http.Request, next string,
 	work func(context.Context, ...string) (int64, error),
 ) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxChoice)
 	if err := r.ParseForm(); err != nil {
 		http.Error(rw, "that did not arrive whole", http.StatusBadRequest)
 		return

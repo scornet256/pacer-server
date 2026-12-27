@@ -157,6 +157,22 @@ func (w *server) heavy(rw http.ResponseWriter, r *http.Request, space int64, ref
 	_, _ = rw.Write(out.body.Bytes())
 }
 
+// list is for requests with the ids of many runs: they count for the profile and for the memory there is.
+func (w *server) list(next http.HandlerFunc) http.HandlerFunc {
+	return func(rw http.ResponseWriter, r *http.Request) {
+		done, ok := w.limits.start(login(r).Space)
+		if !ok {
+			w.fail(rw, r, store.ErrBusy)
+			return
+		}
+		defer done()
+		body := &held{Reader: http.MaxBytesReader(rw, r.Body, maxChoice), limits: w.limits}
+		defer body.done()
+		r.Body = io.NopCloser(body)
+		next(rw, r)
+	}
+}
+
 func (w *server) heavyPage(next http.HandlerFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		w.heavy(rw, r, login(r).Space, func(err error) { w.fail(rw, r, err) }, func(out http.ResponseWriter) { next(out, r) })

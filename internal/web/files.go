@@ -33,7 +33,6 @@ func (w *server) export(rw http.ResponseWriter, r *http.Request) {
 
 // prepareImport hears which runs are in a file, and tells which of those it wants.
 func (w *server) prepareImport(rw http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxChoice)
 	var body struct {
 		IDs   []string        `json:"ids"`
 		Units json.RawMessage `json:"units"`

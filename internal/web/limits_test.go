@@ -121,3 +121,32 @@ func TestNothingIsUnpackedBeforeItsTurn(t *testing.T) {
 		t.Errorf("after that: %d, %d held", status, s.limits.held)
 	}
 }
+
+func TestListsOfRunsAreLimited(t *testing.T) {
+	s := start(t)
+	c := s.browser()
+	s.post(c, "/demo")
+	long := `{"ids":["` + strings.Repeat("a", maxChoice) + `"]}`
+	form := "run=" + strings.Repeat("a", maxChoice)
+	send := func(path, body, kind string) int {
+		status, _, _ := s.do(c, "POST", path, "", []byte(body), "Content-Type", kind, "Sec-Fetch-Site", "same-origin")
+		return status
+	}
+	const isJSON, isForm = "application/json", "application/x-www-form-urlencoded"
+	if got := send("/settings/import", long, isJSON); got != http.StatusBadRequest {
+		t.Errorf("a list that is too long: %d", got)
+	}
+	for _, path := range []string{"/runs/trash", "/runs/trash/restore", "/runs/trash/delete"} {
+		if got := send(path, form, isForm); got != http.StatusBadRequest {
+			t.Errorf("%s with too many runs: %d", path, got)
+		}
+	}
+	s.limits.hold(memory)
+	if got := send("/settings/import", `{"ids":[]}`, isJSON); got == http.StatusOK {
+		t.Error("a list without memory for it")
+	}
+	s.limits.hold(-memory)
+	if got := send("/settings/import", `{"ids":[]}`, isJSON); got != http.StatusOK || s.limits.held != 0 || len(s.limits.work) != 0 {
+		t.Errorf("after that: %d, %d held", got, s.limits.held)
+	}
+}
