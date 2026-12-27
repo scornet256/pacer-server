@@ -58,7 +58,7 @@ func New(config Config, s *store.Store) (http.Handler, error) {
 	return handler, err
 }
 
-func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
+func build(config Config, s *store.Store) (http.Handler, *server, error) {
 	base, err := url.Parse(config.BaseURL)
 	if err != nil {
 		return nil, nil, err
@@ -110,12 +110,12 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("POST /link/box", w.user(w.linkBox))
 	mux.HandleFunc("POST /recover", w.recoverProfile)
 
-	mux.Handle("GET /{$}", w.user(w.home))
-	mux.Handle("GET /runs", w.user(w.runs))
-	mux.Handle("GET /runs/{id}", w.user(w.run))
+	mux.Handle("GET /{$}", w.user(w.heavyPage(w.home)))
+	mux.Handle("GET /runs", w.user(w.heavyPage(w.runs)))
+	mux.Handle("GET /runs/{id}", w.user(w.heavyPage(w.run)))
 	mux.Handle("POST /runs/{id}/place", w.user(w.place))
-	mux.Handle("GET /runs/{id}/sealed", w.user(w.sealedRun))
-	mux.Handle("GET /runs/trash", w.user(w.trash))
+	mux.Handle("GET /runs/{id}/sealed", w.user(w.heavyPage(w.sealedRun)))
+	mux.Handle("GET /runs/trash", w.user(w.heavyPage(w.trash)))
 	mux.Handle("POST /runs/trash", w.user(w.toTrash))
 	mux.Handle("POST /runs/trash/restore", w.user(w.fromTrash))
 	mux.Handle("POST /runs/trash/delete", w.user(w.erase))
@@ -137,11 +137,11 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.Handle("GET /api/v1/status", w.phone(w.apiStatus))
 	mux.Handle("PUT /api/v1/key", w.phone(w.apiSaveKey))
 	mux.Handle("DELETE /api/v1/device", w.phone(w.apiUnpair))
-	mux.Handle("GET /api/v1/runs", w.phone(w.apiRuns))
-	mux.Handle("GET /api/v1/runs/{id}", w.phone(w.apiRun))
+	mux.Handle("GET /api/v1/runs", w.phone(w.heavyCall(w.apiRuns)))
+	mux.Handle("GET /api/v1/runs/{id}", w.phone(w.heavyCall(w.apiRun)))
 	mux.Handle("PUT /api/v1/runs/{id}", w.phone(w.apiSaveRun))
 	mux.Handle("GET /api/v1/readable", w.phone(w.apiReadables))
-	mux.Handle("GET /api/v1/readable/{id}", w.phone(w.apiReadable))
+	mux.Handle("GET /api/v1/readable/{id}", w.phone(w.heavyCall(w.apiReadable)))
 	mux.Handle("PUT /api/v1/readable/{id}", w.phone(w.apiSealReadable))
 	mux.Handle("GET /api/v1/schedules", w.phone(w.apiSchedules))
 	mux.Handle("PUT /api/v1/schedules", w.phone(w.apiSaveSchedules))
@@ -149,7 +149,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 		problem(rw, http.StatusNotFound, "not_found", "there is nothing here")
 	})
 
-	return w.headers(http.NewCrossOriginProtection().Handler(mux)), w.links, nil
+	return w.headers(http.NewCrossOriginProtection().Handler(mux)), w, nil
 }
 
 func fingerprint(static fs.FS) (string, error) {

@@ -64,7 +64,7 @@ func (s *Space) SealReadable(ctx context.Context, x *Sealed) error {
 		return err
 	}
 	if err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := s.fits(ctx, tx, d.ID, len(open)+len(x.Place)+len(x.Route)); err != nil {
+		if err := s.fits(ctx, tx, d.ID, len(open)+len(x.Place)+len(x.Route)+len(d.Schedule)); err != nil {
 			return err
 		}
 		var n int64

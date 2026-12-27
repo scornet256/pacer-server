@@ -354,23 +354,13 @@ type chart struct {
 	Route   []byte         `json:"route"`
 }
 
-// opened reads the run of a page.
-func (w *server) opened(r *http.Request) (*store.Sealed, *run.Document, error) {
-	done, ok := w.limits.turn(r)
-	if !ok {
-		return nil, nil, r.Context().Err()
-	}
-	defer done() // before the page goes out: a slow visitor does not keep others waiting
+func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	x, err := w.space(r).Run(r.Context(), r.PathValue("id"))
 	if err != nil {
-		return nil, nil, err
+		w.fail(rw, r, err)
+		return
 	}
 	d, err := run.Parse(x.Open)
-	return x, d, err
-}
-
-func (w *server) run(rw http.ResponseWriter, r *http.Request) {
-	x, d, err := w.opened(r)
 	if err != nil {
 		w.fail(rw, r, err)
 		return

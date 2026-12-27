@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	maxRun       = 32 << 20 // unpacked; an hour of running is about 0.3 MB
+	maxRun       = 16 << 20 // unpacked; an hour of running is about 0.3 MB
 	maxSmall     = 64 << 10
 	schedulesKey = "schedules"
 )
@@ -302,68 +303,75 @@ func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
-	x := w.sealed(rw, r, p.ID)
-	if x == nil {
-		return
-	}
-	if err := p.SaveRun(r.Context(), x); err != nil {
-		apiFail(rw, err)
-		return
-	}
-	slog.Info("run received", "run", r.PathValue("id"), "device", p.device)
-	rw.WriteHeader(http.StatusNoContent)
+	w.sealed(rw, r, p.ID, func(x *store.Sealed) error {
+		err := p.SaveRun(r.Context(), x)
+		if err == nil {
+			slog.Info("run received", "run", r.PathValue("id"), "device", p.device)
+		}
+		return err
+	})
 }
 
-// sealed reads the run in a request; nil when it is not a good one, and then the answer is out.
-func (w *server) sealed(rw http.ResponseWriter, r *http.Request, space int64) *store.Sealed {
-	done, ok := w.uploading(rw, space)
+// sealed reads the run in a request, has it saved and answers. Nothing is unpacked before it is its turn, as a small
+// request can unpack to a large one.
+func (w *server) sealed(rw http.ResponseWriter, r *http.Request, space int64, save func(*store.Sealed) error) {
+	finish, ok := w.limits.start(space)
 	if !ok {
-		return nil
+		apiFail(rw, store.ErrBusy)
+		return
 	}
-	defer done()
-	var body io.Reader = http.MaxBytesReader(rw, r.Body, maxRun)
-	if r.Header.Get("Content-Encoding") == "gzip" {
-		zip, err := gzip.NewReader(body)
-		if err != nil {
-			problem(rw, http.StatusBadRequest, "bad_request", "that is not gzip")
-			return nil
-		}
-		body = http.MaxBytesReader(rw, zip, maxRun)
-	}
+	defer finish()
+	body := &held{Reader: http.MaxBytesReader(rw, r.Body, maxRun), limits: w.limits}
+	defer body.done()
 	raw, err := io.ReadAll(body)
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			apiFail(rw, err)
-		} else {
-			problem(rw, http.StatusBadRequest, "bad_request", "the run did not arrive whole")
-		}
-		return nil
+		notWhole(rw, err)
+		return
 	}
 	turn, ok := w.limits.turn(r)
 	if !ok {
-		return nil
+		return
 	}
 	defer turn()
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		zip, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			problem(rw, http.StatusBadRequest, "bad_request", "that is not gzip")
+			return
+		}
+		if raw, err = io.ReadAll(http.MaxBytesReader(rw, zip, maxRun)); err != nil {
+			notWhole(rw, err)
+			return
+		}
+	}
 	var x store.Sealed
 	if err := json.Unmarshal(raw, &x); err != nil {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", "that is not a run")
-		return nil
+		return
 	}
 	if x.Schema == run.Whole {
 		problem(rw, http.StatusUpgradeRequired, "old_app", "this needs a newer version of Pacer, that seals routes")
-		return nil
+		return
 	}
 	doc, err := x.Check()
 	if err != nil {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", err.Error())
-		return nil
+		return
 	}
 	if doc.ID != r.PathValue("id") {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", "the id in the run is not the one in the address")
-		return nil
+		return
 	}
-	return &x
+	done(rw, save(&x))
+}
+
+func notWhole(rw http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) || errors.Is(err, store.ErrBusy) {
+		apiFail(rw, err)
+	} else {
+		problem(rw, http.StatusBadRequest, "bad_request", "the run did not arrive whole")
+	}
 }
 
 func (w *server) apiSchedules(rw http.ResponseWriter, r *http.Request, p phone) {

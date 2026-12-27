@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	"unicode/utf8"
 )
 
 // The formats of a run. The first is a whole one, as the server has them from before routes were sealed; the second is
@@ -93,6 +94,7 @@ const (
 	maxPoints   = 200_000 // more than two days, with one every second
 	maxSegments = 10_000
 	maxMeters   = 1_000_000
+	maxSchedule = 200 // letters; "7 × 3:30 / 1:30" is a usual one
 )
 
 // Parse reads and checks a run document, so everything after it can trust the columns.
@@ -108,6 +110,9 @@ func Parse(raw []byte) (*Document, error) {
 		return nil, errors.New("the run id is not a uuid")
 	case d.EndTime.Before(d.StartTime) || d.StartTime.IsZero():
 		return nil, errors.New("the run ends before it starts")
+	}
+	if utf8.RuneCountInString(d.Schedule) > maxSchedule {
+		return nil, errors.New("the name of the schedule is too long")
 	}
 	n := len(d.Track.T)
 	if n > maxPoints || len(d.Segments) > maxSegments ||

@@ -213,6 +213,7 @@ func TestNoEndlessRuns(t *testing.T) {
 	}
 	for name, change := range map[string]map[string]any{
 		"metres": {"track": far}, "points": {"track": columns}, "segments": {"segments": make([]map[string]any, maxSegments+1)},
+		"letters": {"schedule": strings.Repeat("7", maxSchedule+1)},
 	} {
 		if changed, err := Put(raw, change); err != nil {
 			t.Fatal(err)

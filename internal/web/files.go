@@ -16,6 +16,13 @@ import (
 // browser; here is what it needs for that.
 
 func (w *server) export(rw http.ResponseWriter, r *http.Request) {
+	select {
+	case w.limits.exports <- struct{}{}:
+		defer func() { <-w.limits.exports }()
+	default:
+		w.fail(rw, r, store.ErrBusy)
+		return
+	}
 	rw.Header().Set("Content-Type", "application/json")
 	if err := w.space(r).Export(r.Context(), rw, w.Version); err != nil {
 		// Part of it is out already: breaking off is the only way to say it is not whole.
@@ -50,9 +57,7 @@ func (w *server) prepareImport(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) importRun(rw http.ResponseWriter, r *http.Request) {
-	if x := w.sealed(rw, r, login(r).Space); x != nil {
-		done(rw, w.space(r).SaveRun(r.Context(), x))
-	}
+	w.sealed(rw, r, login(r).Space, func(x *store.Sealed) error { return w.space(r).SaveRun(r.Context(), x) })
 }
 
 // sealedRun gives a run to the browser, for a file with only that one.

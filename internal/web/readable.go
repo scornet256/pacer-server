@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+
+	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
 // These bring runs from before routes were sealed to the phone, that brings them back sealed. They can go together with
@@ -29,7 +31,5 @@ func (w *server) apiReadable(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 func (w *server) apiSealReadable(rw http.ResponseWriter, r *http.Request, p phone) {
-	if x := w.sealed(rw, r, p.ID); x != nil {
-		done(rw, p.SealReadable(r.Context(), x))
-	}
+	w.sealed(rw, r, p.ID, func(x *store.Sealed) error { return p.SealReadable(r.Context(), x) })
 }

@@ -27,9 +27,10 @@ import (
 
 type site struct {
 	*testing.T
-	url   string
-	store *store.Store
-	links *link.Links
+	url    string
+	store  *store.Store
+	links  *link.Links
+	limits *limits
 
 	proofs map[int64]string // what the phones of a profile prove with
 }
@@ -41,13 +42,13 @@ func start(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	handler, links, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Version: "test"}, s)
+	handler, inside, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Version: "test"}, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return &site{t, server.URL, s, links, map[int64]string{}}
+	return &site{t, server.URL, s, inside.links, inside.limits, map[int64]string{}}
 }
 
 func (s *site) browser() *http.Client {
@@ -447,19 +448,19 @@ func TestRemovingYourOnlyPhoneKeepsYouIn(t *testing.T) {
 
 func TestClosedForNewcomers(t *testing.T) {
 	s := start(t)
-	handler, links, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Closed: true}, s.store)
+	handler, inside, err := build(Config{BaseURL: "http://pacer.test", Zone: time.UTC, Closed: true}, s.store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	s.url, s.links = server.URL, links
+	s.url, s.links = server.URL, inside.links
 	c := s.browser()
 	if key, _ := s.connect(c, "/login", "")["key"].(string); key == "" {
 		t.Fatal("the first phone has to get in")
 	}
-	started, _ := links.Start(link.Login, 0, "")
-	_ = links.Offer(started.Browser, publicKey)
+	started, _ := inside.links.Start(link.Login, 0, "")
+	_ = inside.links.Offer(started.Browser, publicKey)
 	status, got := s.json(&http.Client{}, "/api/v1/link/scan", "", map[string]string{"token": started.Token, "publicKey": publicKey})
 	if status != 403 || got["error"] != "not_paired" {
 		t.Errorf("a newcomer: %d %v", status, got)

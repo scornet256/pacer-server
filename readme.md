@@ -52,7 +52,7 @@ The login page shows a QR code. Scan it in Pacer, then type the 6 digits that ap
   What was in the old one stays there, for browsers that are logged in to it.
 - A phone that disconnects can come back to its profile by scanning again. One that is removed in *settings* cannot.
 
-Anyone who can reach the server can get a profile. There is room for 250 MB of packed runs in each, thousands of runs,
+Anyone who can reach the server can get a profile. There is room for 250 MB of packed runs in each, up to 10,000,
 and for 20 new profiles a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
 
 The database grows to `PACER_STORAGE` at most, and lets newcomers in until it is half full. A profile without runs and

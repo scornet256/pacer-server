@@ -1,10 +1,15 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"git.simoncor.net/golang/pacer-server/internal/store"
 )
 
 func TestDemosAreLimited(t *testing.T) {
@@ -24,22 +29,22 @@ func TestDemosAreLimited(t *testing.T) {
 	}
 }
 
-func TestUploadsAreLimitedPerProfile(t *testing.T) {
+func TestWorkIsLimitedPerProfile(t *testing.T) {
 	l := newLimits()
 	var last func()
-	for range uploadsAtOnce {
-		last, _ = l.upload(1)
+	for range workAtOnce {
+		last, _ = l.start(1)
 	}
-	if _, ok := l.upload(1); ok {
+	if _, ok := l.start(1); ok {
 		t.Error("one profile can take everything")
 	}
-	if done, ok := l.upload(2); !ok {
+	if done, ok := l.start(2); !ok {
 		t.Error("another profile has to wait for it")
 	} else {
 		done()
 	}
 	last()
-	if _, ok := l.upload(1); !ok || len(l.uploads) != 1 {
+	if _, ok := l.start(1); !ok || len(l.work) != 1 {
 		t.Error("what is done still counts")
 	}
 }
@@ -62,5 +67,57 @@ func TestLookingAtALoginLinkDoesNotUseIt(t *testing.T) {
 	}
 	if _, _, at := s.post(c, "/enter", "code", code); at != "/settings" {
 		t.Errorf("the link brings to %s", at)
+	}
+}
+
+func TestMemoryIsShared(t *testing.T) {
+	l := newLimits()
+	if !l.hold(memory) || l.hold(1) {
+		t.Error("there is no end to it")
+	}
+	l.hold(-memory)
+	body := &held{Reader: strings.NewReader("a run"), limits: l}
+	if _, err := io.ReadAll(body); err != nil || l.held != 5 {
+		t.Errorf("%d held, %v", l.held, err)
+	}
+	l.hold(memory - 5)
+	if _, err := io.ReadAll(&held{Reader: strings.NewReader("more"), limits: l}); !errors.Is(err, store.ErrBusy) {
+		t.Errorf("more than there is: %v", err)
+	}
+	l.hold(5 - memory)
+	if body.done(); l.held != 0 {
+		t.Errorf("%d is never given back", l.held)
+	}
+}
+
+func TestNothingIsUnpackedBeforeItsTurn(t *testing.T) {
+	s := start(t)
+	c := s.browser()
+	s.post(c, "/demo")
+	for range readAtOnce {
+		s.limits.reading <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	for _, path := range []string{"/", "/runs", "/runs/trash"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := c.Do(req); err == nil {
+			_ = res.Body.Close()
+			t.Errorf("%s did not wait", path)
+		}
+	}
+	for range readAtOnce {
+		<-s.limits.reading
+	}
+	s.limits.hold(memory)
+	if status, text, _ := s.do(c, "GET", "/runs", "", nil); status != http.StatusTooManyRequests || !strings.Contains(text, "too busy") {
+		t.Errorf("a list without memory for it: %d", status)
+	}
+	s.limits.hold(-memory)
+	if status, _, _ := s.do(c, "GET", "/runs", "", nil); status != http.StatusOK || s.limits.held != 0 || len(s.limits.work) != 0 {
+		t.Errorf("after that: %d, %d held", status, s.limits.held)
 	}
 }

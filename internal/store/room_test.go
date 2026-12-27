@@ -72,3 +72,69 @@ func TestCleanName(t *testing.T) {
 		}
 	}
 }
+
+// box looks sealed, and is about so many kB.
+func box(size int) []byte {
+	made := make([]byte, 29+size<<10)
+	made[0] = 1
+	return made
+}
+
+func TestAnotherNameNeedsRoomToo(t *testing.T) {
+	s, space, _ := open(t)
+	ctx := t.Context()
+	_, x := example(t)
+	x.Place = box(1)
+	if err := space.SaveRun(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := x.Check()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := space.SetPlace(ctx, doc.ID, box(8)); !errors.Is(err, ErrNotSealed) {
+		t.Errorf("a box that is too large: %v", err)
+	}
+	s.SetMost(1 << 10)
+	if err := space.SetPlace(ctx, doc.ID, box(7)); !errors.Is(err, ErrFull) {
+		t.Errorf("a larger box in a full database: %v", err)
+	}
+	if err := space.SetPlace(ctx, doc.ID, box(1)); err != nil {
+		t.Errorf("one of the same size: %v", err)
+	}
+	if err := space.SaveRun(ctx, x); err != nil {
+		t.Errorf("the same run again: %v", err)
+	}
+	s.SetMost(1 << 30)
+	if err := space.SetPlace(ctx, doc.ID, box(7)); err != nil {
+		t.Errorf("when there is room: %v", err)
+	}
+	if err := space.SetPlace(ctx, "another", box(1)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a run that is not there: %v", err)
+	}
+	x.Place = box(8)
+	if err := space.SaveRun(ctx, x); !errors.Is(err, ErrNotSealed) {
+		t.Errorf("a run with a box that is too large: %v", err)
+	}
+}
+
+func TestAProfileHasSoManyRuns(t *testing.T) {
+	s, space, _ := open(t)
+	_, x := example(t)
+	if _, err := s.db.Exec(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+		INSERT INTO runs (space, id, start, schedule, distance_m, run_distance_m, duration_s, moving_s, breaks, uploaded, place)
+		SELECT ?, 'run-' || i, i, '', 1, 1, 1, 1, 0, 1, x'01' FROM c`, maxRuns, space.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := space.SaveRun(t.Context(), x); !errors.Is(err, ErrFull) {
+		t.Errorf("one more: %v", err)
+	}
+	if _, err := s.db.Exec("DELETE FROM runs WHERE id = 'run-1'"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time it takes its own place
+		if err := space.SaveRun(t.Context(), x); err != nil {
+			t.Error(err)
+		}
+	}
+}

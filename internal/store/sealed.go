@@ -18,6 +18,11 @@ import (
 
 const sealedSchema = "pacer.sealed/v1"
 
+const (
+	maxPlace = 8 << 10 // a long name with a full outline is about 2 KB, and lists have the box of every run
+	maxRuns  = 10_000  // of a profile, a run every day for 27 years
+)
+
 // ErrNotSealed is for a run that says more than it should.
 var ErrNotSealed = errors.New("this run is not sealed")
 
@@ -32,11 +37,13 @@ type Sealed struct {
 
 // Check tells whether everything is sealed that has to be, and reads the open part.
 func (x *Sealed) Check() (*run.Document, error) {
-	if x.Schema != sealedSchema || !seal.Valid(x.Place) || !seal.Valid(x.Route) {
+	if x.Schema != sealedSchema || !isPlace(x.Place) || !seal.Valid(x.Route) {
 		return nil, ErrNotSealed
 	}
 	return run.ParseOpen(x.Open)
 }
+
+func isPlace(box []byte) bool { return len(box) < maxPlace && seal.Valid(box) }
 
 // SaveRun stores a run; the same run again replaces it. A name that was chosen later than the one in it stays.
 func (s *Space) SaveRun(ctx context.Context, x *Sealed) error {
@@ -61,7 +68,7 @@ func (s *Space) SaveRun(ctx context.Context, x *Sealed) error {
 		if d.Demo && !isDemo {
 			return ErrOnlyDemo
 		}
-		if err := s.fits(ctx, tx, d.ID, len(packed)+len(x.Place)+len(x.Route)); err != nil {
+		if err := s.fits(ctx, tx, d.ID, len(packed)+len(x.Place)+len(x.Route)+len(d.Schedule)); err != nil {
 			return err
 		}
 		var n int64
@@ -89,10 +96,29 @@ func keep(ctx context.Context, tx *sql.Tx, n int64, open, route []byte) error {
 	return err
 }
 
-func (s *Space) fits(ctx context.Context, tx *sql.Tx, id string, more int) error {
+const sizeOf = "coalesce(length(document), 0) + coalesce(length(route), 0) + coalesce(length(place), 0) + length(CAST(schedule AS BLOB))"
+
+// fits tells whether there is room for a run of this size, that may take the place of the one that is there.
+func (s *Space) fits(ctx context.Context, tx *sql.Tx, id string, size int) error {
+	var old, runs int
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT "+sizeOf+` FROM runs LEFT JOIN documents ON run = n
+		WHERE space = ?1 AND id = ?2), 0), (SELECT count(*) FROM runs WHERE space = ?1 AND id <> ?2)`, s.ID, id).Scan(&old, &runs); err != nil {
+		return err
+	}
+	if runs >= maxRuns {
+		return ErrFull
+	}
+	return s.grow(ctx, tx, size-old)
+}
+
+// grow tells whether the space may get this much larger. Everything that stores something for a run asks it.
+func (s *Space) grow(ctx context.Context, tx *sql.Tx, by int) error {
+	if by <= 0 {
+		return nil
+	}
 	var size int64
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(length(document) + coalesce(length(route), 0) + coalesce(length(place), 0)), 0)
-		FROM documents JOIN runs ON n = run WHERE space = ? AND id <> ?`, s.ID, id).Scan(&size); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum("+sizeOf+"), 0) FROM runs LEFT JOIN documents ON run = n WHERE space = ?",
+		s.ID).Scan(&size); err != nil {
 		return err
 	}
 	most, err := s.most(ctx, tx)
@@ -100,7 +126,7 @@ func (s *Space) fits(ctx context.Context, tx *sql.Tx, id string, more int) error
 		return err
 	}
 	used, err := s.used(ctx, tx)
-	if err == nil && (size+int64(more) > most || used+int64(more) > s.Store.most) {
+	if err == nil && (size+int64(by) > most || used+int64(by) > s.Store.most) {
 		err = ErrFull
 	}
 	return err
@@ -108,12 +134,22 @@ func (s *Space) fits(ctx context.Context, tx *sql.Tx, id string, more int) error
 
 // SetPlace takes the box with another name in it. A phone may have a clock that is ahead, and still the last choice wins.
 func (s *Space) SetPlace(ctx context.Context, id string, place []byte) error {
-	if !seal.Valid(place) {
+	if !isPlace(place) {
 		return ErrNotSealed
 	}
-	return changed(s.db.ExecContext(ctx,
-		"UPDATE runs SET place = ?, named = max(?, named + 1) WHERE space = ? AND id = ? AND trashed IS NULL AND place IS NOT NULL",
-		place, time.Now().UnixMilli(), s.ID, id))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var old int
+		if err := tx.QueryRowContext(ctx,
+			"SELECT length(place) FROM runs WHERE space = ? AND id = ? AND trashed IS NULL AND place IS NOT NULL", s.ID, id).Scan(&old); err != nil {
+			return known(err)
+		}
+		if err := s.grow(ctx, tx, len(place)-old); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE runs SET place = ?, named = max(?, named + 1) WHERE space = ? AND id = ?",
+			place, time.Now().UnixMilli(), s.ID, id)
+		return err
+	})
 }
 
 // Run gives a run back. One that is still readable has no boxes, and is whole.
