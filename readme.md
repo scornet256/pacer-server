@@ -25,7 +25,17 @@ PACER_URL=https://pacer.example.com ./pacer-server
 | `PACER_WEATHER`   | `off` stops looking up the weather       | on                      |
 | `TZ`              | time zone for dates                      | `Europe/Amsterdam`      |
 
-Put a proxy that does HTTPS in front of it.
+### HTTPS
+
+The app only connects over HTTPS. The server does not do that itself: put a proxy in front of it, with a certificate that
+phones trust, such as one from Let's Encrypt. With [Caddy](https://caddyserver.com), which also gets the certificate:
+
+```sh
+caddy reverse-proxy --from pacer.example.com --to localhost:8080
+```
+
+`PACER_URL` is then the address of the proxy, with `https://`. Only at home, on a private address such as
+`http://192.168.1.20:8080`, the app accepts plain HTTP, after a warning.
 
 ## Logging in
 
