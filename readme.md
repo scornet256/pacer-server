@@ -3,10 +3,14 @@
 Keeps a copy of the runs of [Pacer](https://git.simoncor.net/simon/pacer) and shows them on a website. One small
 program with one SQLite file; no accounts, no passwords: your phone is what tells who you are.
 
+Development happens at [git.simoncor.net/golang/pacer-server](https://git.simoncor.net/golang/pacer-server). The
+[repository on GitHub](https://github.com/scornet256/pacer-server) is a mirror of it, with the same releases.
+
 ## Running it
 
-Download a [release](https://git.simoncor.net/golang/pacer-server/releases) for Linux, unpack it and start it. The
-program needs nothing else on the system.
+Download a release for Linux from [git.simoncor.net](https://git.simoncor.net/golang/pacer-server/releases) or
+[GitHub](https://github.com/scornet256/pacer-server/releases), unpack it and start it. The program needs nothing else on
+the system.
 
 ```sh
 PACER_URL=https://pacer.example.com ./pacer-server

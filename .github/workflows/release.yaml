@@ -1,0 +1,60 @@
+---
+# This repository is a mirror. Releases are built and signed at git.simoncor.net; this copies them, file for file.
+name: "Release"
+
+"on":
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of a release to copy, such as v1.2.3"
+        required: true
+
+permissions:
+  contents: "write"
+
+jobs:
+  copy:
+    # only on github
+    if: "github.server_url == 'https://github.com'"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      GH_REPO: "${{ github.repository }}"
+      SOURCE: "https://git.simoncor.net/api/v1/repos/golang/pacer-server/releases/tags"
+      TAG: "${{ inputs.tag || github.ref_name }}"
+    steps:
+
+      # the tag arrives here before the release is built
+      - name: "Wait for the release"
+        run: |
+          for _ in $(seq 90); do
+            if curl -fsS "${SOURCE}/${TAG}" -o release.json && jq -e '.draft == false and (.assets | length >= 3)' release.json; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::no release ${TAG} at git.simoncor.net"
+          exit 1
+
+      - name: "Download the files"
+        run: |
+          mkdir files
+          jq -r '.assets[] | [.name, .size, .browser_download_url] | @tsv' release.json |
+            while IFS=$'\t' read -r name size url; do
+              curl -fsSL --retry 3 "${url}" -o "files/${name}"
+              test "$(stat -c %s "files/${name}")" = "${size}"
+            done
+
+      - name: "Check the checksums"
+        working-directory: "files"
+        run: "sha256sum --check --strict ./*_checksums.txt"
+
+      - name: "Release"
+        run: |
+          jq -r '.body' release.json > notes.md
+          title="$(jq -r '.name' release.json)"
+          gh release create "${TAG}" files/* --verify-tag --title "${title}" --notes-file notes.md
