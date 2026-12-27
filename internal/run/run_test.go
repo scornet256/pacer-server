@@ -207,8 +207,12 @@ func TestNoEndlessRuns(t *testing.T) {
 	for _, name := range []string{"t", "lat", "lon", "speedMps", "segment"} {
 		columns[name] = make([]int, maxPoints+1)
 	}
+	far := map[string]any{"distanceM": []int{0, maxMeters + 1}}
+	for _, name := range []string{"t", "lat", "lon", "speedMps", "segment"} {
+		far[name] = []int{0, 0}
+	}
 	for name, change := range map[string]map[string]any{
-		"points": {"track": columns}, "segments": {"segments": make([]map[string]any, maxSegments+1)},
+		"metres": {"track": far}, "points": {"track": columns}, "segments": {"segments": make([]map[string]any, maxSegments+1)},
 	} {
 		if changed, err := Put(raw, change); err != nil {
 			t.Fatal(err)
