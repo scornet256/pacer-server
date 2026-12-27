@@ -1,19 +1,19 @@
 // The recovery code in the settings. The server does not have it, so this browser has to show it.
 import { mine } from "./keys.js";
 
-const box = document.querySelector("[data-recovery]");
-const code = mine();
-box.querySelectorAll(code ? "[data-has]" : "[data-lacks]").forEach((part) => { part.hidden = false; });
+const show = document.querySelector("[data-show]");
+const part = document.querySelector("#recovery");
+const code = part.dataset.example || mine(); // a demo has none
 if (code) {
-  const show = box.querySelector("[data-show]");
-  const copy = box.querySelector("[data-copy]");
-  const text = box.querySelector(".recovery-code");
+  const text = part.querySelector(".recovery-code");
+  const copy = part.querySelector("[data-copy]");
+  show.hidden = false;
   show.addEventListener("click", () => {
-    const on = text.hidden;
-    text.replaceChildren(...(on ? code.split("-").map((part) => Object.assign(document.createElement("span"), { textContent: part })) : []));
-    text.hidden = !on;
-    copy.hidden = !on;
-    show.textContent = on ? "hide it" : "show my code";
+    const on = part.hidden;
+    text.replaceChildren(...(on ? code.split("-").map((piece) => Object.assign(document.createElement("span"), { textContent: piece })) : []));
+    part.hidden = !on;
+    show.setAttribute("aria-expanded", on);
+    show.textContent = on ? "hide recovery code" : "show recovery code";
   });
   copy.addEventListener("click", async () => {
     try {
@@ -24,4 +24,6 @@ if (code) {
     }
     setTimeout(() => { copy.textContent = "copy"; }, 2000);
   });
+} else {
+  document.querySelector("[data-lacks]").hidden = false;
 }

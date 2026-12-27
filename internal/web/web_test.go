@@ -894,7 +894,7 @@ func TestTheKeyComesAlong(t *testing.T) {
 	if err != nil || len(id) != 16 {
 		t.Fatalf("key id %q, %v", id, err)
 	}
-	if _, text, _ := s.do(c, "GET", "/settings", "", nil); !strings.Contains(text, `data-key="`+id+`"`) || !strings.Contains(text, "data-recovery") {
+	if _, text, _ := s.do(c, "GET", "/settings", "", nil); !strings.Contains(text, `data-key="`+id+`"`) || !strings.Contains(text, "data-show") {
 		t.Error("the settings do not know the key")
 	}
 	if _, text, _ := s.do(api, "GET", "/api/v1/status", key, nil); !strings.Contains(text, id) {

@@ -23,7 +23,15 @@
     <form data-import>
       <label class="button"><input type="file" name="file" accept=".json,.gz,application/json,application/gzip" required><span>import data</span></label>
     </form>
+    {{ if .KeyID }}<button class="button" type="button" data-show aria-expanded="false" aria-controls="recovery" hidden>show recovery code</button>{{ end }}
   </div>
+  {{ if .KeyID }}<p class="files-hint" data-lacks hidden>This browser does not have your recovery code. Your phone shows it: go to <strong>settings</strong>, then <strong>Backup and sync</strong>.</p>
+  <div class="recovery" id="recovery"{{ if .Demo }} data-example="1234-ABCD-5678-EFGH-1234-ABCD-5678"{{ end }} hidden>
+    <p>Only your phones and browsers can open your routes, the server cannot. If you lose all of them, this code is the only way back in. Write it down, or keep it in a password manager, and show it to nobody.{{ if .Demo }} This one is only an example: your own runs get a real code.{{ end }}</p>
+    <p class="recovery-code"></p>
+    <button class="button" type="button" data-copy>copy</button>
+  </div>
+  <script type="module" src="/static/at/{{ .Assets }}/recovery.js"></script>{{ else }}<p class="files-hint">You get a recovery code when you pair a phone, or log in with one.</p>{{ end }}
 </section>
 <section class="block">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">bluetoothctl devices Paired</span></div>
@@ -47,23 +55,6 @@
     {{ end }}
   </ul>
 </section>
-{{ if not .Demo }}<section class="block t-recovery" data-recovery>
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">gpg <span class="flag">--export-secret-keys</span></span></div>
-  <h2 class="show-title">Recovery code</h2>
-  <p class="recovery-code" hidden></p>
-  <div class="profile">
-    <div>
-      <p>Only your phones and browsers can open your routes, the server cannot. If you lose all of them, this code is the only way back in.</p>
-      <p data-has{{ if .KeyID }} hidden{{ end }}>{{ if .KeyID }}Write it down, or keep it in a password manager, and show it to nobody.{{ else }}You get one when you pair a phone, or log in with one.{{ end }}</p>
-      {{ if .KeyID }}<p data-lacks hidden>This browser does not have it. Your phone shows it: go to <strong>settings</strong>, then <strong>Backup and sync</strong>.</p>{{ end }}
-    </div>
-    {{ if .KeyID }}<div class="files" data-has hidden>
-      <button class="button" type="button" data-copy hidden>copy</button>
-      <button class="button" type="button" data-show>show my code</button>
-    </div>{{ end }}
-  </div>
-</section>
-{{ if .KeyID }}<script type="module" src="/static/at/{{ .Assets }}/recovery.js"></script>{{ end }}{{ end }}
 <section class="block t-profile">
   <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">rm <span class="flag">-r</span> ~</span></div>
   <h2 class="show-title">Your profile</h2>
