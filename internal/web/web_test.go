@@ -93,10 +93,10 @@ func (s *site) enter(c *http.Client) *store.Space {
 	if err != nil {
 		s.Fatal(err)
 	}
-	if status, _, at := s.do(c, "GET", "/enter?code="+code, "", nil); status != 200 || at != "/settings" {
+	if status, _, at := s.post(c, "/enter", "code", code); status != 200 || at != "/settings" {
 		s.Fatalf("enter: %d at %s", status, at)
 	}
-	if status, _, _ := s.do(s.browser(), "GET", "/enter?code="+code, "", nil); status != 404 {
+	if status, _, _ := s.post(s.browser(), "/enter", "code", code); status != 404 {
 		s.Errorf("a login link used twice: %d", status)
 	}
 	return space
@@ -458,7 +458,7 @@ func TestClosedForNewcomers(t *testing.T) {
 	if key, _ := s.connect(c, "/login", "")["key"].(string); key == "" {
 		t.Fatal("the first phone has to get in")
 	}
-	started := links.Start(link.Login, 0, "")
+	started, _ := links.Start(link.Login, 0, "")
 	_ = links.Offer(started.Browser, publicKey)
 	status, got := s.json(&http.Client{}, "/api/v1/link/scan", "", map[string]string{"token": started.Token, "publicKey": publicKey})
 	if status != 403 || got["error"] != "not_paired" {
@@ -729,13 +729,13 @@ func TestMovingToAnotherProfile(t *testing.T) {
 	s.send(there, id, raw)
 
 	// a phone that is here already is told so
-	at := s.links.Start(link.Pair, 1, "")
+	at, _ := s.links.Start(link.Pair, 1, "")
 	_ = s.links.Offer(at.Browser, publicKey)
 	if status, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token, "publicKey": publicKey}); status != 409 || got["error"] != "same_profile" {
 		t.Errorf("the same profile: %d %v", status, got)
 	}
 	// one of another profile gets to know that
-	at = s.links.Start(link.Pair, 2, "")
+	at, _ = s.links.Start(link.Pair, 2, "")
 	_ = s.links.Offer(at.Browser, publicKey)
 	if _, got := s.json(api, "/api/v1/link/scan", key, map[string]string{"token": at.Token, "publicKey": publicKey}); got["move"] != true || got["kind"] != "pair" {
 		t.Errorf("another profile: %v", got)

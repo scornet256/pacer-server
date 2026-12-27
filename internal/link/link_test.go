@@ -11,7 +11,7 @@ func phone(id int64) func(Link) (int64, int64, error) {
 }
 
 func start(l *Links, kind Kind, space int64) Link {
-	started := l.Start(kind, space, "Firefox")
+	started, _ := l.Start(kind, space, "Firefox")
 	_ = l.Offer(started.Browser, "browser key")
 	return started
 }
@@ -134,7 +134,7 @@ func TestEmptyKeysFindNothing(t *testing.T) {
 
 func TestTheKeyTravels(t *testing.T) {
 	l := New()
-	bare := l.Start(Pair, 3, "Firefox")
+	bare, _ := l.Start(Pair, 3, "Firefox")
 	if _, _, err := l.Scan(bare.Token, Phone{}, true); !errors.Is(err, ErrGone) {
 		t.Error("a QR code works before the browser has a key")
 	}
@@ -175,5 +175,22 @@ func TestTheKeyTravels(t *testing.T) {
 	}
 	if done, _ := l.Poll(login.Browser); done.Box != "from the phone" {
 		t.Errorf("the browser got %q", done.Box)
+	}
+}
+
+func TestAFloodDoesNotEndTheLinksOfOthers(t *testing.T) {
+	l := New()
+	first, _ := l.Start(Login, 0, "Firefox")
+	for range maxOpen - 1 {
+		l.open = append(l.open, &Link{Kind: Login, State: Waiting, Expires: first.Expires})
+	}
+	if _, ok := l.Start(Login, 0, "Firefox"); ok {
+		t.Error("there is no end to it")
+	}
+	if _, ok := l.Poll(first.Browser); !ok {
+		t.Error("the first one is gone")
+	}
+	if _, ok := l.Start(Pair, 1, "Firefox"); !ok {
+		t.Error("logins keep out who adds a phone")
 	}
 }

@@ -38,6 +38,7 @@ environment:
   PACER_URL          address people and phones use, such as https://pacer.example.com (http://localhost:8080)
   PACER_DATA         folder for the database (./data)
   PACER_NEWCOMERS    off: phones that are new here do not get a profile of their own
+  PACER_STORAGE      size in GB that the database may grow to (5)
   TZ                 time zone for dates (Europe/Amsterdam)
 `
 
@@ -98,6 +99,11 @@ func serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		size, err := strconv.ParseFloat(env("PACER_STORAGE", "5"), 64)
+		if err != nil || size <= 0 {
+			return errors.New("PACER_STORAGE is a number of GB, such as 5")
+		}
+		s.SetMost(int64(size * (1 << 30)))
 		base := env("PACER_URL", "http://localhost:8080")
 		// On its own context: it has to be done before the database closes.
 		background, cancel := context.WithCancel(ctx)
@@ -131,7 +137,7 @@ func serve(ctx context.Context) error {
 	})
 }
 
-// cleanUp deletes what is in the trash long enough, and demos nobody looks at, every hour until ctx ends.
+// cleanUp deletes what is in the trash long enough, and demos and empty profiles nobody uses, every hour until ctx ends.
 func cleanUp(ctx context.Context, s *store.Store) {
 	hourly := time.NewTicker(time.Hour)
 	defer hourly.Stop()
@@ -146,6 +152,11 @@ func cleanUp(ctx context.Context, s *store.Store) {
 		} else if n > 0 {
 			slog.Info("old demos deleted", "demos", n)
 		}
+		if n, err := s.DropEmpty(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("clearing out empty profiles failed", "error", err)
+		} else if n > 0 {
+			slog.Info("empty profiles deleted", "profiles", n)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -157,7 +168,7 @@ func cleanUp(ctx context.Context, s *store.Store) {
 func listSpaces(ctx context.Context, s *store.Store) error {
 	spaces, err := s.Spaces(ctx)
 	for _, x := range spaces {
-		fmt.Printf("%d: %d runs, phones: %s\n", x.ID, x.Runs, cmp.Or(x.Phones, "none"))
+		fmt.Printf("%d: %d runs, phones: %s\n", x.ID, x.Runs, cmp.Or(store.CleanName(x.Phones), "none"))
 	}
 	return err
 }
@@ -186,7 +197,7 @@ func loginLink(ctx context.Context, s *store.Store, args []string) error {
 	}
 	code, err := space.NewCode(ctx)
 	if err == nil {
-		fmt.Printf("%s/enter?code=%s\n\nIt works once, for a day.\n", env("PACER_URL", "http://localhost:8080"), code)
+		fmt.Printf("%s/enter#%s\n\nIt works once, for a day.\n", env("PACER_URL", "http://localhost:8080"), code)
 	}
 	return err
 }

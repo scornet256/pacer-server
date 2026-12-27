@@ -291,9 +291,10 @@ i.is-stand { background: var(--overlay1); }
 .link-recover summary::-webkit-details-marker { display: none; }
 .link-recover strong { font-weight: 500; color: var(--primary); }
 .link-recover summary:hover strong { text-decoration: underline; }
-.link-recover form { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
-.link-recover input { flex: 1 1 340px; min-width: 0; height: 38px; padding: 0 12px; font: 14px var(--mono, "JetBrains Mono", monospace); text-transform: uppercase; color: var(--text); background: var(--crust); border: 1px solid var(--surface1); border-radius: 6px; }
-.link-recover input::placeholder { color: var(--overlay1); }
+.link-recover form, .enter { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
+.link-recover input, .enter input { flex: 1 1 340px; min-width: 0; height: 38px; padding: 0 12px; font: 14px var(--mono, "JetBrains Mono", monospace); text-transform: uppercase; color: var(--text); background: var(--crust); border: 1px solid var(--surface1); border-radius: 6px; }
+.enter input { text-transform: none; }
+.link-recover input::placeholder, .enter input::placeholder { color: var(--overlay1); }
 .link-recover .k-red { flex-basis: 100%; margin: 0; }
 .link-recover .k-red:empty { display: none; }
 .recovery-code { display: flex; flex-wrap: wrap; gap: 6px 14px; width: fit-content; margin: 14px 0; padding: 12px 14px; font-family: "JetBrains Mono", monospace; font-size: 18px; background: var(--crust); border: 1px solid var(--surface1); border-radius: 6px; }

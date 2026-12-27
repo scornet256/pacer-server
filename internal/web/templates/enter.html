@@ -1,0 +1,14 @@
+{{ define "layout" }}tiles-center{{ end }}
+{{ define "main" }}
+<section class="block">
+  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer enter</span></div>
+  <h1 class="show-title">{{ .Title }}</h1>
+  <div class="prose">
+    <p>This opens the profile once, with its times and distances. For names and maps this browser also needs the key: use your recovery code on the login page for that.</p>
+    <form class="enter" method="post" action="/enter" data-enter>
+      <input name="code" aria-label="Code" placeholder="the code from the link" autocomplete="off" spellcheck="false" required>
+      <button class="button is-primary">log in</button>
+    </form>
+  </div>
+</section>
+{{ end }}

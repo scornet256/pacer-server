@@ -12,9 +12,10 @@ import (
 // Everyone who looks around gets a space with the demo runs, to try everything on. The runs are not in there: they are
 // the same for everyone.
 const (
-	demoTTL      = 24 * time.Hour // after the last visit
-	maxDemos     = 200            // more, and the one that was not used for longest makes way
-	maxDemoSpace = 20 << 20       // packed, for what is imported
+	demoTTL      = 24 * time.Hour   // after the last visit
+	maxDemos     = 200              // more, and the one that was not used for longest makes way,
+	demoIdle     = 15 * time.Minute // unless it was used just now
+	maxDemoSpace = 20 << 20         // packed, for what is imported
 )
 
 // NewDemo makes a space with the demo runs.
@@ -27,9 +28,17 @@ func (s *Store) NewDemo(ctx context.Context) (*Space, error) {
 	space := s.Space(0)
 	return space, s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM spaces WHERE id IN (SELECT id FROM spaces WHERE demo = 1
-			ORDER BY coalesce((SELECT max(seen) FROM sessions WHERE space = spaces.id), created) DESC LIMIT -1 OFFSET ?)`,
-			maxDemos-1); err != nil {
+			ORDER BY coalesce((SELECT max(seen) FROM sessions WHERE space = spaces.id), created) DESC LIMIT -1 OFFSET ?1)
+			AND coalesce((SELECT max(seen) FROM sessions WHERE space = spaces.id), created) < ?2`,
+			maxDemos-1, now.Add(-demoIdle).UnixMilli()); err != nil {
 			return err
+		}
+		var open int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM spaces WHERE demo = 1").Scan(&open); err != nil {
+			return err
+		}
+		if open >= maxDemos {
+			return ErrBusy
 		}
 		if err := tx.QueryRowContext(ctx, "INSERT INTO spaces (created, demo) VALUES (?, 1) RETURNING id", now.UnixMilli()).
 			Scan(&space.ID); err != nil {

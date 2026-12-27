@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	maxRun       = 64 << 20 // unpacked; an hour of running is about 0.3 MB
+	maxRun       = 32 << 20 // unpacked; an hour of running is about 0.3 MB
 	maxSmall     = 64 << 10
 	schedulesKey = "schedules"
 )
@@ -181,8 +181,8 @@ func (w *server) apiConfirm(rw http.ResponseWriter, r *http.Request) {
 		apiFail(rw, err)
 		return
 	}
-	name := strings.TrimSpace(body.Name)
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 {
+	name := store.CleanName(body.Name)
+	if name == "" || utf8.RuneCountInString(name) > 60 {
 		name = "Phone"
 	}
 	key, box := "", ""
@@ -302,7 +302,7 @@ func (w *server) apiRun(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
-	x := sealed(rw, r)
+	x := w.sealed(rw, r, p.ID)
 	if x == nil {
 		return
 	}
@@ -315,7 +315,12 @@ func (w *server) apiSaveRun(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 // sealed reads the run in a request; nil when it is not a good one, and then the answer is out.
-func sealed(rw http.ResponseWriter, r *http.Request) *store.Sealed {
+func (w *server) sealed(rw http.ResponseWriter, r *http.Request, space int64) *store.Sealed {
+	done, ok := w.uploading(rw, space)
+	if !ok {
+		return nil
+	}
+	defer done()
 	var body io.Reader = http.MaxBytesReader(rw, r.Body, maxRun)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		zip, err := gzip.NewReader(body)
@@ -335,6 +340,11 @@ func sealed(rw http.ResponseWriter, r *http.Request) *store.Sealed {
 		}
 		return nil
 	}
+	turn, ok := w.limits.turn(r)
+	if !ok {
+		return nil
+	}
+	defer turn()
 	var x store.Sealed
 	if err := json.Unmarshal(raw, &x); err != nil {
 		problem(rw, http.StatusUnprocessableEntity, "bad_run", "that is not a run")

@@ -129,9 +129,12 @@ func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name 
 
 func (w *server) fail(rw http.ResponseWriter, r *http.Request, err error) {
 	status, title, text := http.StatusInternalServerError, "something went wrong", "The server's log says more."
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		status, title, text = http.StatusNotFound, "no such file or directory", "There is nothing at this address."
-	} else {
+	case errors.Is(err, store.ErrBusy):
+		status, title, text = http.StatusTooManyRequests, "resource temporarily unavailable", "It is too busy here right now. Try again in a few minutes."
+	default:
 		slog.Error("request failed", "path", r.URL.Path, "error", err)
 	}
 	w.show(rw, r, status, "error", page{Title: title, Path: "~", Data: map[string]string{"Text": text, "Asked": r.URL.Path}})
@@ -351,13 +354,23 @@ type chart struct {
 	Route   []byte         `json:"route"`
 }
 
-func (w *server) run(rw http.ResponseWriter, r *http.Request) {
+// opened reads the run of a page.
+func (w *server) opened(r *http.Request) (*store.Sealed, *run.Document, error) {
+	done, ok := w.limits.turn(r)
+	if !ok {
+		return nil, nil, r.Context().Err()
+	}
+	defer done() // before the page goes out: a slow visitor does not keep others waiting
 	x, err := w.space(r).Run(r.Context(), r.PathValue("id"))
 	if err != nil {
-		w.fail(rw, r, err)
-		return
+		return nil, nil, err
 	}
 	d, err := run.Parse(x.Open)
+	return x, d, err
+}
+
+func (w *server) run(rw http.ResponseWriter, r *http.Request) {
+	x, d, err := w.opened(r)
 	if err != nil {
 		w.fail(rw, r, err)
 		return
@@ -492,7 +505,11 @@ func (w *server) login(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kind, p page) {
-	started := w.links.Start(kind, login(r).Space, browser(r.UserAgent()))
+	started, ok := w.links.Start(kind, login(r).Space, browser(r.UserAgent()))
+	if !ok {
+		w.fail(rw, r, store.ErrBusy)
+		return
+	}
 	w.cookie(rw, linkCookie, started.Browser, link.TTL)
 	newcomers, err := w.newcomers(r.Context())
 	if err != nil {

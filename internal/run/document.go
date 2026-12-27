@@ -89,6 +89,12 @@ var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 // ValidID tells whether id is a run id.
 func ValidID(id string) bool { return uuid.MatchString(id) }
 
+const (
+	maxPoints   = 200_000 // more than two days, with one every second
+	maxSegments = 10_000
+	maxMeters   = 1_000_000
+)
+
 // Parse reads and checks a run document, so everything after it can trust the columns.
 func Parse(raw []byte) (*Document, error) {
 	var d Document
@@ -104,6 +110,10 @@ func Parse(raw []byte) (*Document, error) {
 		return nil, errors.New("the run ends before it starts")
 	}
 	n := len(d.Track.T)
+	if n > maxPoints || len(d.Segments) > maxSegments ||
+		len(d.Track.DistanceM) > 0 && d.Track.DistanceM[len(d.Track.DistanceM)-1]-d.Track.DistanceM[0] > maxMeters {
+		return nil, errors.New("the run is too long")
+	}
 	sizes := []int{len(d.Track.SpeedMps), len(d.Track.Segment)}
 	if d.Schema == Whole {
 		sizes = append(sizes, len(d.Track.Lat), len(d.Track.Lon))

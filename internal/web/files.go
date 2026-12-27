@@ -50,7 +50,7 @@ func (w *server) prepareImport(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *server) importRun(rw http.ResponseWriter, r *http.Request) {
-	if x := sealed(rw, r); x != nil {
+	if x := w.sealed(rw, r, login(r).Space); x != nil {
 		done(rw, w.space(r).SaveRun(r.Context(), x))
 	}
 }

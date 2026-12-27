@@ -108,9 +108,15 @@ func (w *server) recoverProfile(rw http.ResponseWriter, r *http.Request) {
 	answer(rw, http.StatusOK, map[string]string{"next": "/"})
 }
 
+// enterOpened is for a login link. The code in it is after a #, which only the browser knows, so it is in no log, and a
+// program that looks at the link does not use it up: app.js puts it in the form.
+func (w *server) enterOpened(rw http.ResponseWriter, r *http.Request) {
+	w.show(rw, r, http.StatusOK, "enter", page{Title: "Log in", Path: "~"})
+}
+
 // enter logs in with a link from the command line of the server.
 func (w *server) enter(rw http.ResponseWriter, r *http.Request) {
-	space, err := w.store.UseCode(r.Context(), r.FormValue("code"))
+	space, err := w.store.UseCode(r.Context(), r.PostFormValue("code"))
 	if err == nil {
 		err = w.startSession(rw, r, space.ID, 0)
 	}

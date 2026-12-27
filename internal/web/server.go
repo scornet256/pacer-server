@@ -46,6 +46,7 @@ type server struct {
 	pages  map[string]*template.Template
 
 	demoKey string // its id
+	limits  *limits
 }
 
 // New builds the handler for everything.
@@ -66,7 +67,7 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 		return nil, nil, errors.New("PACER_URL must look like https://pacer.example.com")
 	}
 	config.BaseURL = strings.TrimSuffix(config.BaseURL, "/")
-	w := &server{Config: config, host: base.Hostname(), secure: base.Scheme == "https", store: s, links: link.New()}
+	w := &server{Config: config, host: base.Hostname(), secure: base.Scheme == "https", store: s, links: link.New(), limits: newLimits()}
 	source, err := fs.Sub(files, "static")
 	if err != nil {
 		return nil, nil, err
@@ -101,7 +102,8 @@ func build(config Config, s *store.Store) (http.Handler, *link.Links, error) {
 	mux.HandleFunc("GET /login", w.login)
 	mux.HandleFunc("POST /restore", w.restore)
 	mux.HandleFunc("POST /demo", w.demo)
-	mux.HandleFunc("GET /enter", w.enter)
+	mux.HandleFunc("GET /enter", w.enterOpened)
+	mux.HandleFunc("POST /enter", w.enter)
 	mux.HandleFunc("GET /link", w.linkOpened)
 	mux.HandleFunc("GET /link/status", w.linkStatus)
 	mux.HandleFunc("POST /link/key", w.linkKey)

@@ -96,7 +96,11 @@ func (s *Space) fits(ctx context.Context, tx *sql.Tx, id string, more int) error
 		return err
 	}
 	most, err := s.most(ctx, tx)
-	if err == nil && size+int64(more) > most {
+	if err != nil {
+		return err
+	}
+	used, err := s.used(ctx, tx)
+	if err == nil && (size+int64(more) > most || used+int64(more) > s.Store.most) {
 		err = ErrFull
 	}
 	return err

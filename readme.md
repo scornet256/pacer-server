@@ -25,6 +25,7 @@ PACER_URL=https://pacer.example.com ./pacer-server
 | `PACER_LISTEN`    | address to listen on                     | `:8080`                 |
 | `PACER_DATA`      | folder of the database                   | `./data`                |
 | `PACER_NEWCOMERS` | `off` keeps out phones that are new here | on                      |
+| `PACER_STORAGE`   | size in GB that the database may grow to | `5`                     |
 | `TZ`              | time zone for dates                      | `Europe/Amsterdam`      |
 
 ### HTTPS
@@ -53,6 +54,10 @@ The login page shows a QR code. Scan it in Pacer, then type the 6 digits that ap
 
 Anyone who can reach the server can get a profile. There is room for 250 MB of packed runs in each, thousands of runs,
 and for 20 new profiles a day. `PACER_NEWCOMERS=off` lets nobody new in after the first.
+
+The database grows to `PACER_STORAGE` at most, and lets newcomers in until it is half full. A profile without runs and
+phones goes away when nobody opened it for a month. The server does not count requests per address, as it only sees
+the address of the proxy: set a rate limit there when the server is open to the internet.
 
 Lost the phone, and no browser is logged in any more? *Use your recovery code* on the login page brings you back. The
 app and the website show that code in the settings, so write it down in time: without it nobody can open the routes.

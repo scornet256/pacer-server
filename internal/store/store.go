@@ -163,7 +163,10 @@ ALTER TABLE documents ADD COLUMN route BLOB;
 `}
 
 // Store is the database.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	most int64 // bytes, see SetMost
+}
 
 // Open opens or creates the database file.
 func Open(path string) (*Store, error) {
@@ -172,7 +175,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db}
+	s := &Store{db: db, most: 5 << 30}
 	if err := s.migrate(); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -280,6 +283,12 @@ func (s *Store) NewSpace(ctx context.Context) (*Space, error) {
 			return err
 		}
 		if today >= maxNewSpaces {
+			return ErrBusy
+		}
+		// Who is here already gets the other half.
+		if used, err := s.used(ctx, tx); err != nil {
+			return err
+		} else if used > s.most/2 {
 			return ErrBusy
 		}
 		return tx.QueryRowContext(ctx, "INSERT INTO spaces (created) VALUES (?) RETURNING id", now.UnixMilli()).Scan(&id)

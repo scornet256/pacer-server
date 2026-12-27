@@ -12,6 +12,10 @@ import (
 // demo is for who wants to look around first: it logs the browser in to a space of its own, full of made-up runs.
 func (w *server) demo(rw http.ResponseWriter, r *http.Request) {
 	if w.session(r).ID == 0 {
+		if !w.limits.demo() {
+			w.fail(rw, r, store.ErrBusy)
+			return
+		}
 		space, err := w.store.NewDemo(r.Context())
 		if err == nil {
 			err = w.startSession(rw, r, space.ID, 0)

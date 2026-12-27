@@ -36,7 +36,7 @@ const (
 	// TTL is how long a QR code works.
 	TTL      = 3 * time.Minute
 	maxTries = 5
-	maxOpen  = 1000
+	maxOpen  = 20_000 // of a kind; when there are more, new ones have to wait
 )
 
 // Errors the phone gets back.
@@ -81,19 +81,26 @@ type Links struct {
 // New makes an empty set.
 func New() *Links { return &Links{now: time.Now} }
 
-// Start opens a link for a browser.
-func (l *Links) Start(kind Kind, space int64, agent string) Link {
+// Start opens a link for a browser; false when there are too many. Those that are open stay, so nobody can end the login
+// of someone else, and logins do not keep out who is adding a phone.
+func (l *Links) Start(kind Kind, space int64, agent string) (Link, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep()
-	if len(l.open) >= maxOpen {
-		l.open = l.open[1:]
+	open := 0
+	for _, x := range l.open {
+		if x.Kind == kind {
+			open++
+		}
+	}
+	if open >= maxOpen {
+		return Link{}, false
 	}
 	link := &Link{
 		Kind: kind, Space: space, Token: rand.Text(), Browser: rand.Text(), Agent: agent, State: Waiting, Expires: l.now().Add(TTL),
 	}
 	l.open = append(l.open, link)
-	return *link
+	return *link, true
 }
 
 // Phone is the one that scans. Everything is 0 when it is new here.

@@ -29,7 +29,7 @@ func (w *server) apiReadable(rw http.ResponseWriter, r *http.Request, p phone) {
 }
 
 func (w *server) apiSealReadable(rw http.ResponseWriter, r *http.Request, p phone) {
-	if x := sealed(rw, r); x != nil {
+	if x := w.sealed(rw, r, p.ID); x != nil {
 		done(rw, p.SealReadable(r.Context(), x))
 	}
 }

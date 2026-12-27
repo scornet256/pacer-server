@@ -201,6 +201,23 @@ func TestSpeedIncludesWalks(t *testing.T) {
 	}
 }
 
+func TestNoEndlessRuns(t *testing.T) {
+	_, raw := load(t, "run-3")
+	columns := map[string]any{}
+	for _, name := range []string{"t", "lat", "lon", "speedMps", "segment"} {
+		columns[name] = make([]int, maxPoints+1)
+	}
+	for name, change := range map[string]map[string]any{
+		"points": {"track": columns}, "segments": {"segments": make([]map[string]any, maxSegments+1)},
+	} {
+		if changed, err := Put(raw, change); err != nil {
+			t.Fatal(err)
+		} else if _, err := Parse(changed); err == nil || !strings.Contains(err.Error(), "too long") {
+			t.Errorf("too many %s: %v", name, err)
+		}
+	}
+}
+
 // The website and the app split the same example.
 func TestSplitAsTheAppDoes(t *testing.T) {
 	raw, err := os.ReadFile("../web/testdata/run-parts.json")
