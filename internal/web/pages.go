@@ -216,7 +216,6 @@ type week struct {
 	Runs      int
 	DistanceM float64
 	Percent   int
-	Label     bool
 }
 
 // Number is the ISO week, as on calendars here: it starts on Monday, and week 1 has the first Thursday of the year.
@@ -259,7 +258,6 @@ func (w *server) weeks(rows []store.Row, now time.Time) []week {
 		if weeks[most].DistanceM > 0 {
 			weeks[i].Percent = int(math.Round(100 * weeks[i].DistanceM / weeks[most].DistanceM))
 		}
-		weeks[i].Label = weeks[i].DistanceM > 0 && (i == most || i == weeksShown-1)
 	}
 	return weeks
 }

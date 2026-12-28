@@ -59,6 +59,9 @@ func (u units) Unit() string {
 // Distance in kilometres or miles.
 func (u units) Distance(m float64) string { return fmt.Sprintf("%.2f", m/u.UnitM()) }
 
+// Tenth is a distance with one decimal, for where two do not fit.
+func (u units) Tenth(m float64) string { return fmt.Sprintf("%.1f", m/u.UnitM()) }
+
 // Whole is a distance without decimals.
 func (u units) Whole(m float64) string { return fmt.Sprintf("%.0f", m/u.UnitM()) }
 

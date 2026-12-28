@@ -82,6 +82,7 @@
 .bar-slot i { width: min(24px, 64%); background: var(--blue); border-radius: 4px 4px 0 0; }
 .bar:is(:hover, :focus-visible) i { background: var(--secondary); }
 .bar-value { position: absolute; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.bar-value .narrow { display: none; }
 .bar-x { font-size: 12px; white-space: nowrap; color: var(--subtext0); }
 
 .run-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -384,6 +385,8 @@ i.is-stand { background: var(--overlay1); }
   .period-card .v { font-size: 18px; white-space: nowrap; }
   .period-card .d span { display: none; }
   .bar:nth-child(odd) .bar-x { visibility: hidden; }
+  .bar-value .wide { display: none; }
+  .bar-value .narrow { display: inline; }
   .run-card .ref-head { display: none; }
   .shape { width: 52px; height: 52px; }
   .period-card .d { font-size: 13px; }

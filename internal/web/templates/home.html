@@ -25,7 +25,7 @@
   <div class="bars" role="list">
     {{ range .Data.Weeks }}
     <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ $.U.Day .Start }} – {{ $.U.Day .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}, from {{ $.U.Day .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
-      <div class="bar-slot">{{ if .Label }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)">{{ $.U.Distance .DistanceM }}</span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
+      <div class="bar-slot">{{ if .Runs }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)"><span class="wide">{{ $.U.Tenth .DistanceM }}</span><span class="narrow">{{ $.U.Whole .DistanceM }}</span></span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
       <span class="bar-x">{{ .Number }}</span>
     </div>
     {{ end }}
