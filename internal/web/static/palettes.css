@@ -319,20 +319,20 @@
 :root[data-palette="noctalia-light"],
 .palette-option[data-palette="noctalia-light"] {
   color-scheme: light;
-  --rosewater: #c4705c;
-  --flamingo: #c25a5a;
-  --pink: #c04a9f;
-  --mauve: #8839ef;
-  --red: #d20f39;
-  --maroon: #d63a4a;
-  --peach: #c2500a;
-  --yellow: #a8640a;
-  --green: #2f7d1f;
-  --teal: #147a80;
-  --sky: #0480b3;
-  --sapphire: #1e66f5;
-  --blue: #3565c9;
-  --lavender: #5a6fe0;
+  --rosewater: #a4503b;
+  --flamingo: #b24242;
+  --pink: #ab3b8c;
+  --mauve: #8533ef;
+  --red: #c50e36;
+  --maroon: #c32938;
+  --peach: #af4809;
+  --yellow: #975a09;
+  --green: #2d771e;
+  --teal: #137379;
+  --sky: #036f9b;
+  --sapphire: #0b58f3;
+  --blue: #3564c7;
+  --lavender: #435bdc;
   --text: #0a0d14;
   --subtext1: #2c3444;
   --subtext0: #434d63;

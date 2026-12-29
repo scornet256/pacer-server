@@ -27,7 +27,7 @@
 </section>
 
 <section class="block t-map">
-  <div class="map-title titled"><h2>Route</h2>{{ if .Data.HasMap }}<span class="help" data-map-help><button type="button" aria-label="What the colors mean" aria-describedby="help-map">?</button><span class="help-text" id="help-map"><span><span class="key" style="--c: var(--blue)">running</span><span class="key" style="--c: var(--peach)">walking</span><span class="key" style="--c: var(--green)">start</span><span class="key" style="--c: var(--red)">finish</span></span></span></span>{{ end }}</div>
+  <div class="map-title titled"><h2>Route</h2>{{ if .Data.HasMap }}<span class="help" data-map-help><button type="button" aria-label="What the colors mean" aria-describedby="help-map">?</button><span class="help-text" id="help-map"><span><span class="key is-line" style="--c: var(--blue)">running</span><span class="key is-dashed" style="--c: var(--peach)">walking</span><span class="key is-dot" style="--c: var(--green)">start</span><span class="key is-dot" style="--c: var(--red)">finish</span></span></span></span>{{ end }}</div>
   {{ if .Data.HasMap }}
   <div id="map" role="img" aria-label="The route on a map"></div>
   {{ else }}<p>No route was recorded.</p>{{ end }}

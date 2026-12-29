@@ -312,11 +312,13 @@ if (holder && !lines.length) {
         })),
       },
     });
-    const line = (id, paint) => map.addLayer({
-      id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint,
+    const line = (id, paint, filter = ["has", "walk"]) => map.addLayer({
+      id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint, filter,
     });
     line("route-edge", { "line-color": color("--base"), "line-width": 8 });
-    line("route", { "line-color": ["case", ["get", "walk"], color("--peach"), color("--blue")], "line-width": 4 });
+    // dashes as well, as the two colours can be equally light
+    line("route-walk", { "line-color": color("--peach"), "line-width": 4, "line-dasharray": [0.8, 1.9] }, ["get", "walk"]);
+    line("route-run", { "line-color": color("--blue"), "line-width": 4 }, ["!", ["get", "walk"]]);
   };
   holder.querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open");
   holder.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
