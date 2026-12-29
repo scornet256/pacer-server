@@ -125,7 +125,7 @@ go test ./... && golangci-lint run
 node --test internal/web/testjs/*.test.js
 ```
 
-The look comes from [simoncor.net](https://simoncor.net). Bundled: MapLibre GL JS (BSD-3-Clause), Maven Pro and
+Bundled: MapLibre GL JS (BSD-3-Clause), Maven Pro and
 JetBrains Mono (OFL). Map tiles come from [OpenFreeMap](https://openfreemap.org), so a browser that opens a run asks
 them for the map around it. The weather of a run comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the
 app looks it up.
@@ -145,6 +145,12 @@ Pacer stands on the work of others. If you like it, have a look at them too:
 - [modernc.org/sqlite](https://gitlab.com/cznic/sqlite): the database, in pure Go
 - [Maven Pro](https://fonts.google.com/specimen/Maven+Pro) and
   [JetBrains Mono](https://www.jetbrains.com/lp/mono/): the letters (OFL)
+- [Catppuccin](https://catppuccin.com), [Gruvbox](https://github.com/morhetz/gruvbox),
+  [Noctalia](https://github.com/noctalia-dev/noctalia-shell), [Nord](https://www.nordtheme.com),
+  [Rosé Pine](https://rosepinetheme.com) (MIT) and [Tokyo Night](https://github.com/folke/tokyonight.nvim)
+  (Apache-2.0): the colours to choose from, see the [notices](internal/web/static/palettes-LICENSE.txt)
+
+The look follows a [design guide](https://git.simoncor.net/simon/design) of its own, free to use for your projects too.
 
 ## Licence
 
