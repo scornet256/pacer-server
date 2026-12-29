@@ -119,7 +119,7 @@ const kinds = {
     ? { format: (v) => v.toFixed(1), steps: [0.5, 1, 2, 5, 10], least: 2 }
     : { flip: true, format: clock, steps: [5, 10, 15, 30, 60, 120, 300], least: 60 },
   cadence: { format: (v) => String(Math.round(v)), steps: [5, 10, 20, 25, 50, 100], least: 20 },
-  altitude: { format: (v) => String(Math.round(v)), steps: [1, 2, 5, 10, 20, 50, 100, 200, 500], least: 8, area: true },
+  altitude: { format: (v) => String(Math.round(v)), steps: [1, 2, 5, 10, 20, 50, 100, 200, 500], least: 8 },
 };
 const nearest = (list, at, time) => {
   let low = 0;
@@ -189,20 +189,11 @@ const charts = [...document.querySelectorAll(".chart")].map((box) => {
       svg.append(make("text", { x: x(m * 60000), y: height - 4, "text-anchor": m === 0 ? "start" : "middle" }, m === 0 ? "0" : `${m} min`));
     }
     let path = "";
-    let area = "";
-    let open = null;
-    let previous = null;
-    const close = () => { if (open !== null) area += `L${x(previous).toFixed(1)} ${bottom}L${x(open).toFixed(1)} ${bottom}Z`; open = null; };
+    let open = false;
     samples.forEach(([t, v]) => {
-      if (v === null) { close(); return; }
-      const at = `${x(t).toFixed(1)} ${y(v).toFixed(1)}`;
-      path += (open === null ? "M" : "L") + at;
-      area += (open === null ? "M" : "L") + at;
-      open ??= t;
-      previous = t;
+      if (v !== null) path += `${open ? "L" : "M"}${x(t).toFixed(1)} ${y(v).toFixed(1)}`;
+      open = v !== null;
     });
-    close();
-    if (kind.area) svg.append(make("path", { class: "area", d: area }));
     svg.append(make("path", { class: "line", d: path }));
     cross = make("line", { class: "cross", y1: edge.top, y2: bottom, visibility: "hidden" });
     dot = make("circle", { class: "here", r: 5, visibility: "hidden" });
