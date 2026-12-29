@@ -3,17 +3,16 @@
 {{ define "main" }}
 {{ $r := .Data.Run }}
 <section class="block t-head">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git show</span>{{ template "demo" $r.Demo }}</div>
   <details class="rename" data-rename>
     <summary title="rename"><h1 class="show-title">{{ .Title }}</h1>{{ icon "pencil" }}<span class="sr">rename</span></summary>
     <form method="post" action="/runs/{{ $r.ID }}/place">
-      <label for="name">git commit <span class="flag">--amend -m</span></label>
+      <label for="name">Name</label>
       <input id="name" name="name" maxlength="100" placeholder="{{ .Data.Plan }}" autocomplete="off" enterkeyhint="done">
       <button class="button is-primary">save</button>
       <p class="k-red" role="alert"></p>
     </form>
   </details>
-  <p class="show-role run-when"><span>{{ template "country" }}{{ $.U.Title $r.StartTime }}</span><span>{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }}</span>{{ with $r.Schedule }}<span data-schedule hidden>{{ . }}</span>{{ end }}</p>
+  <p class="show-role run-when"><span>{{ template "country" }}{{ $.U.Title $r.StartTime }}</span><span>{{ $.U.Time $r.StartTime }} – {{ $.U.Time $r.EndTime }}{{ template "demo" $r.Demo }}</span>{{ with $r.Schedule }}<span data-schedule hidden>{{ . }}</span>{{ end }}</p>
   <p class="weather" data-weather hidden><span class="weather-icon" aria-hidden="true" data-emoji></span><span data-words></span><span data-temperature></span><span data-from>wind <span data-wind></span> <svg class="wind" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4M5 11l7-7 7 7"/></svg></span></p>
   <dl class="stats">
     <div class="is-main"><dt>distance</dt><dd>{{ $.U.Distance $r.Summary.DistanceM }} <small>{{ $.U.Unit }}</small></dd></div>
@@ -28,34 +27,34 @@
 </section>
 
 <section class="block t-map">
+  <div class="map-title titled"><h2>Route</h2>{{ if .Data.HasMap }}<span class="help" data-map-help><button type="button" aria-label="What the colors mean" aria-describedby="help-map">?</button><span class="help-text" id="help-map"><span><span class="key" style="--c: var(--blue)">running</span><span class="key" style="--c: var(--peach)">walking</span><span class="key" style="--c: var(--green)">start</span><span class="key" style="--c: var(--red)">finish</span></span></span></span>{{ end }}</div>
   {{ if .Data.HasMap }}
   <div id="map" role="img" aria-label="The route on a map"></div>
-  <div class="map-legend"><span><i class="is-run"></i>running</span><span><i class="is-walk"></i>walking</span></div>
   {{ else }}<p>No route was recorded.</p>{{ end }}
 </section>
 
 <section class="block t-charts">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer plot <span class="flag">--all</span></span></div>
+  <div class="data-title titled"><h2>Graphs</h2><span class="help"><button type="button" aria-label="How to read the graphs" aria-describedby="help-graphs">?</button><span class="help-text" id="help-graphs"><span><span>Shaded bands are walks and breaks.</span>{{ if not $r.Barometer }}<span>Elevation is measured by GPS only: expect some drift.</span>{{ end }}</span></span></span></div>
   <div class="chart" data-series="pace" data-title="{{ if $.U.Speed }}Speed{{ else }}Pace{{ end }}" data-unit="{{ $.U.PaceUnit }}" data-summary="{{ $.U.Pace .Data.PaceS }} {{ $.U.PaceUnit }}"></div>
   {{ if .Data.Chart.Cadence }}<div class="chart" data-series="cadence" data-title="Cadence" data-unit="spm" data-summary="{{ printf "%.0f" .Data.Cadence }} spm"></div>{{ end }}
   <div class="chart" data-series="altitude" data-title="Elevation" data-unit="{{ $.U.Short }}"></div>
-  <p class="chart-note">Shaded bands are walks and breaks.{{ if not $r.Barometer }} Elevation is measured by GPS only: expect some drift.{{ end }}<span data-weather-by hidden> Weather by <a href="https://open-meteo.com" rel="noreferrer">Open-Meteo</a>.</span></p>
+  <p class="chart-note" data-weather-by hidden>Weather by <a href="https://open-meteo.com" rel="noreferrer">Open-Meteo</a>.</p>
 </section>
 
 <div class="t-tables">
   <section class="block">
-    <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer splits</span></div>
+    <h2 class="data-title">Splits</h2>
     <table class="data splits">
       <thead><tr><th>{{ $.U.Unit }}</th><th><span class="sr">relative speed</span></th><th>{{ $.U.PaceName }}</th></tr></thead>
       <tbody>
         {{ range .Data.Splits }}
-        <tr{{ if .Fastest }} class="is-best"{{ end }}><td>{{ if .Partial }}{{ $.U.Distance .DistanceM }}{{ else }}{{ .Number }}{{ end }}</td><td><i style="width: {{ .Percent }}%"></i></td><td>{{ $.U.Pace .PaceS }}{{ if .Fastest }} <span class="ref ref-live">fastest</span>{{ end }}</td></tr>
+        <tr{{ if .Fastest }} class="is-best"{{ end }}><td>{{ if .Partial }}{{ $.U.Distance .DistanceM }}{{ else }}{{ .Number }}{{ end }}</td><td><span class="small-bar"><i style="width: {{ .Percent }}%"></i></span></td><td>{{ $.U.Pace .PaceS }}{{ if .Fastest }} <span class="ref ref-live">fastest</span>{{ end }}</td></tr>
         {{ end }}
       </tbody>
     </table>
   </section>
   <section class="block">
-    <div class="prompt"><span class="p-dollar">$</span> <span class="p-cmd">pacer intervals</span></div>
+    <h2 class="data-title">Intervals</h2>
     <table class="data intervals">
       <thead><tr><th>part</th><th>time</th><th>{{ $.U.Unit }}</th><th>{{ $.U.PaceName }}</th></tr></thead>
       <tbody>

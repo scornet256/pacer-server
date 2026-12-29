@@ -146,7 +146,7 @@ func TestEveryWeekShowsItsTotal(t *testing.T) {
 	s := start(t)
 	c, _ := s.look()
 	_, text, _ := s.do(c, "GET", "/", "", nil)
-	bars := strings.Count(text, `class="bar"`)
+	bars := strings.Count(text, `role="listitem"`)
 	empty := strings.Count(text, " · 0 runs")
 	if totals := strings.Count(text, `class="bar-value"`); bars != weeksShown || totals != bars-empty {
 		t.Errorf("%d weeks, %d without a run, %d totals", bars, empty, totals)

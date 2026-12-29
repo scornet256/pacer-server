@@ -127,7 +127,6 @@
       }
       items.forEach((li, i) => li.classList.toggle("is-out", i >= count));
       items[count - 1].classList.add("is-last");
-      document.querySelector(".log-count").textContent = count;
     };
     new ResizeObserver(fit).observe(log);
     document.fonts.ready.then(fit);

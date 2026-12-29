@@ -26,7 +26,6 @@ import (
 // page is what every template gets; Data is its own part.
 type page struct {
 	Title   string
-	Path    string // in the prompt, such as ~/runs
 	Tab     string
 	User    bool
 	Demo    bool // someone who looks around, with made-up runs
@@ -141,13 +140,13 @@ func (w *server) fail(rw http.ResponseWriter, r *http.Request, err error) {
 	status, title, text := http.StatusInternalServerError, "something went wrong", "The server's log says more."
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		status, title, text = http.StatusNotFound, "no such file or directory", "There is nothing at this address."
+		status, title, text = http.StatusNotFound, "Page not found", "There is nothing at this address."
 	case errors.Is(err, store.ErrBusy):
 		status, title, text = http.StatusTooManyRequests, "resource temporarily unavailable", "It is too busy here right now. Try again in a few minutes."
 	default:
 		slog.Error("request failed", "path", r.URL.Path, "error", err)
 	}
-	w.show(rw, r, status, "error", page{Title: title, Path: "~", Data: map[string]string{"Text": text, "Asked": r.URL.Path}})
+	w.show(rw, r, status, "error", page{Title: title, Data: map[string]string{"Text": text}})
 }
 
 // clock writes seconds as 42:17 or 1:02:17.
@@ -216,6 +215,7 @@ type week struct {
 	Runs      int
 	DistanceM float64
 	Percent   int
+	Open      bool // not over yet
 }
 
 // Number is the ISO week, as on calendars here: it starts on Monday, and week 1 has the first Thursday of the year.
@@ -241,6 +241,7 @@ func (w *server) weeks(rows []store.Row, now time.Time) []week {
 		start := this.AddDate(0, 0, -7*(weeksShown-1-i))
 		weeks[i] = week{Start: start, End: start.AddDate(0, 0, 6)}
 	}
+	weeks[weeksShown-1].Open = true
 	most := 0
 	for _, r := range rows {
 		start := monday(r.Start.In(w.Zone))
@@ -288,7 +289,7 @@ func (w *server) home(rw http.ResponseWriter, r *http.Request) {
 			totals[0].add(row)
 		}
 	}
-	w.show(rw, r, http.StatusOK, "home", page{Title: "Overview", Path: "~", Tab: "home", Data: map[string]any{
+	w.show(rw, r, http.StatusOK, "home", page{Title: "Overview", Tab: "home", Data: map[string]any{
 		"Paired": len(phones) > 0, "All": totals[3], "Totals": totals[:3], "Weeks": w.weeks(rows, now), "Latest": rows[:min(latestShown, len(rows))],
 	}})
 }
@@ -321,7 +322,7 @@ func (w *server) runs(rw http.ResponseWriter, r *http.Request) {
 		last.add(row)
 		last.Rows = append(last.Rows, row)
 	}
-	w.show(rw, r, http.StatusOK, "runs", page{Title: "Runs", Path: "~/runs", Tab: "runs", Data: map[string]any{
+	w.show(rw, r, http.StatusOK, "runs", page{Title: "Runs", Tab: "runs", Data: map[string]any{
 		"Months": months, "Trash": len(trash), "Moved": number(r, "trashed"),
 	}})
 }
@@ -424,7 +425,7 @@ func (w *server) run(rw http.ResponseWriter, r *http.Request) {
 	_, letter := utf8.DecodeRuneInString(plan)
 	title := strings.ToUpper(plan[:letter]) + plan[letter:]
 	w.show(rw, r, http.StatusOK, "run", page{
-		Title: title, Path: "~/runs/" + d.ID[:7], Tab: "runs", Data: map[string]any{
+		Title: title, Tab: "runs", Data: map[string]any{
 			"Run": d, "Plan": plan, "Chart": data, "Intervals": intervals, "Splits": rows, "Steps": steps, "Stride": stride,
 			"Cadence": d.Cadence(), "PaceS": run.Pace(d.Summary.RunDistanceM, d.Summary.MovingS), "HasMap": len(d.Track.T) > 1,
 		},
@@ -449,7 +450,7 @@ func (w *server) settings(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Path: "~/settings", Tab: "settings", Data: map[string]any{
+	w.show(rw, r, http.StatusOK, "settings", page{Title: "Settings", Tab: "settings", Data: map[string]any{
 		"Runs": runs, "Phones": phones, "Sessions": sessions, "This": login(r).ID, "Message": importMessage(r.FormValue("import")),
 	}})
 }
@@ -491,7 +492,7 @@ func (w *server) logout(rw http.ResponseWriter, r *http.Request) {
 // ---------- pairing and logging in ----------
 
 func (w *server) pair(rw http.ResponseWriter, r *http.Request) {
-	w.showLink(rw, r, link.Pair, page{Title: "Pair a phone", Path: "~/settings/pair", Tab: "settings"})
+	w.showLink(rw, r, link.Pair, page{Title: "Pair a phone", Tab: "settings"})
 }
 
 func (w *server) login(rw http.ResponseWriter, r *http.Request) {
@@ -499,7 +500,7 @@ func (w *server) login(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/", http.StatusSeeOther)
 		return
 	}
-	w.showLink(rw, r, link.Login, page{Title: "Log in", Path: "~"})
+	w.showLink(rw, r, link.Login, page{Title: "Log in"})
 }
 
 func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kind, p page) {
@@ -525,7 +526,7 @@ func (w *server) showLink(rw http.ResponseWriter, r *http.Request, kind link.Kin
 // linkOpened is for who scans the QR code with the camera instead of with Pacer. The token is after the #, which only
 // the browser knows, so app.js makes the button.
 func (w *server) linkOpened(rw http.ResponseWriter, r *http.Request) {
-	w.show(rw, r, http.StatusOK, "open", page{Title: "Continue in Pacer", Path: "~"})
+	w.show(rw, r, http.StatusOK, "open", page{Title: "Continue in Pacer"})
 }
 
 func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {

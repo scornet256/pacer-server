@@ -4,6 +4,20 @@ import { heightsOf, linesOf } from "./route.js";
 
 const data = JSON.parse(document.getElementById("run-data").textContent);
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// a part of one #rrggbb over another
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (over, under, part) => {
+  const below = channels(under);
+  return `rgb(${channels(over).map((c, i) => Math.round(c * part + below[i] * (1 - part))).join(", ")})`;
+};
+// how well two colours stand apart, from 1 to 21, as in WCAG
+const contrast = (a, b) => {
+  const light = [a, b].map((hex) => {
+    const [r, g, b] = channels(hex).map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  });
+  return Math.max(...light) / Math.min(...light);
+};
 const isLight = () => getComputedStyle(document.documentElement).colorScheme.includes("light");
 const clock = (seconds) => {
   const s = Math.round(seconds);
@@ -122,7 +136,7 @@ const charts = [...document.querySelectorAll(".chart")].map((box) => {
   const samples = data[box.dataset.series] ?? [];
   const head = document.createElement("div");
   head.className = "chart-head";
-  const title = Object.assign(document.createElement("h2"), { className: "chart-title", textContent: box.dataset.title });
+  const title = Object.assign(document.createElement("h3"), { className: "chart-title", textContent: box.dataset.title });
   const readout = Object.assign(document.createElement("span"), { className: "chart-value", textContent: box.dataset.summary ?? "" });
   head.append(title, readout);
   const svg = make("svg", {
@@ -140,7 +154,8 @@ const charts = [...document.querySelectorAll(".chart")].map((box) => {
     low = middle - kind.least / 2;
     high = middle + kind.least / 2;
   }
-  const step = kind.steps.find((s) => (high - low) / s <= 3.5) ?? (high - low) / 3;
+  // at round numbers, and never more than four lines
+  const step = kind.steps.find((s) => Math.ceil(high / s) - Math.floor(low / s) <= 3) ?? (high - low) / 3;
   low = Math.floor(low / step) * step;
   high = Math.ceil(high / step) * step;
 
@@ -261,7 +276,7 @@ if (holder && !lines.length) {
   holder.replaceWith(Object.assign(document.createElement("p"), {
     textContent: data.route ? "This browser cannot open the route." : "Your phone has not encrypted this route yet.",
   }));
-  document.querySelector(".map-legend").remove();
+  document.querySelector("[data-map-help]").remove();
 } else if (holder) {
   const { AttributionControl, LngLatBounds, Map: MapView, Marker, NavigationControl } =
     await import("./maplibre/maplibre-gl.mjs");
@@ -269,22 +284,25 @@ if (holder && !lines.length) {
   const bounds = new LngLatBounds();
   lines.forEach((l) => l.coords.forEach((c) => bounds.extend(c)));
   const map = new MapView({
-    container: holder, style: style(), bounds, fitBoundsOptions: { padding: 44 }, attributionControl: false,
+    container: holder, style: style(), bounds, fitBoundsOptions: { padding: { top: 64, right: 44, bottom: 44, left: 44 } }, attributionControl: false,
     cooperativeGestures: matchMedia("(pointer: coarse)").matches,
   });
   map.addControl(new NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new AttributionControl({ compact: true }), "bottom-right");
   // the map in the colours of the palette, instead of its own black or grey
   const tint = () => {
-    const paint = { background: "--mantle", water: "--surface0", building: "--base", text: "--overlay2" };
+    const paint = { background: "--mantle", building: "--base", text: "--overlay2" };
+    // the greys of some palettes are too close together to tell water from land
+    const grey = color("--surface0");
+    const water = contrast(grey, color("--mantle")) >= 1.3 ? grey : mix(color("--text"), color("--mantle"), 0.2);
     map.getStyle().layers.forEach(({ id, type, "source-layer": from }) => {
       if (type === "background") map.setPaintProperty(id, "background-color", color(paint.background));
-      else if (type === "fill" && from === "water") map.setPaintProperty(id, "fill-color", color(paint.water));
+      else if (type === "fill" && from === "water") map.setPaintProperty(id, "fill-color", water);
       else if (type === "fill") {
         map.setPaintProperty(id, "fill-color", color(from === "building" ? paint.building : "--green"));
         map.setPaintProperty(id, "fill-opacity", from === "building" ? 0.6 : 0.05);
       } else if (type === "line") {
-        map.setPaintProperty(id, "line-color", color(from === "waterway" ? paint.water : id.includes("casing") ? paint.background : "--surface1"));
+        map.setPaintProperty(id, "line-color", from === "waterway" ? water : color(id.includes("casing") ? paint.background : "--surface1"));
         map.setPaintProperty(id, "line-opacity", 0.7);
       } else if (type === "symbol") {
         map.setPaintProperty(id, "text-color", color(paint.text));

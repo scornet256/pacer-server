@@ -1,8 +1,7 @@
 {{ define "layout" }}tiles-center{{ end }}
 {{ define "main" }}
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }}{{ with .Data.Asked }} <span class="p-cmd">cd {{ . }}</span>{{ end }}</div>
   <h1 class="show-title">{{ .Title }}</h1>
-  <div class="prose"><p>{{ .Data.Text }}</p>{{ if .Data.Asked }}<p><a href="/">cd ~</a></p>{{ end }}</div>
+  <div class="prose"><p>{{ .Data.Text }}</p><p><a href="/">go to the start</a></p></div>
 </section>
 {{ end }}

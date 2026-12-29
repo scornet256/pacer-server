@@ -91,6 +91,20 @@ func TestMemoryIsShared(t *testing.T) {
 	}
 }
 
+// isFree waits until everything is given back: a visitor can have the whole answer just before that.
+func (l *limits) isFree() bool {
+	for range 200 {
+		l.mu.Lock()
+		free := l.held == 0 && len(l.work) == 0
+		l.mu.Unlock()
+		if free {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
 func TestNothingIsUnpackedBeforeItsTurn(t *testing.T) {
 	s := start(t)
 	c := s.browser()
@@ -118,7 +132,7 @@ func TestNothingIsUnpackedBeforeItsTurn(t *testing.T) {
 		t.Errorf("a list without memory for it: %d", status)
 	}
 	s.limits.hold(-memory)
-	if status, _, _ := s.do(c, "GET", "/runs", "", nil); status != http.StatusOK || s.limits.held != 0 || len(s.limits.work) != 0 {
+	if status, _, _ := s.do(c, "GET", "/runs", "", nil); status != http.StatusOK || !s.limits.isFree() {
 		t.Errorf("after that: %d, %d held", status, s.limits.held)
 	}
 }
@@ -147,7 +161,7 @@ func TestListsOfRunsAreLimited(t *testing.T) {
 		t.Error("a list without memory for it")
 	}
 	s.limits.hold(-memory)
-	if got := send("/settings/import", `{"ids":[]}`, isJSON); got != http.StatusOK || s.limits.held != 0 || len(s.limits.work) != 0 {
+	if got := send("/settings/import", `{"ids":[]}`, isJSON); got != http.StatusOK || !s.limits.isFree() {
 		t.Errorf("after that: %d, %d held", got, s.limits.held)
 	}
 }

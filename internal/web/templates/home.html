@@ -1,10 +1,10 @@
 {{ define "layout" }}tiles-pacer{{ end }}
 {{ define "main" }}
 <section class="block t-stats">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer stats</span></div>
   {{ with .Data.All }}
+  <h1 class="data-title">All runs</h1>
   <div class="hero">
-    <h1 class="hero-number">{{ $.U.Whole .DistanceM }}<small>{{ $.U.Unit }}</small></h1>
+    <p class="hero-number">{{ $.U.Whole .DistanceM }}<small>{{ $.U.Unit }}</small></p>
     <p class="tagline">{{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }} · {{ clock .MovingS }} running · {{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</p>
   </div>
   {{ end }}
@@ -20,11 +20,10 @@
 </section>
 
 <section class="block t-weeks">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">pacer weeks <span class="flag">--last</span> 12</span></div>
-  <h2 class="chart-title">Distance per week <small>{{ $.U.Unit }}, by week number</small></h2>
+  <div class="data-title is-split"><h2>Distance per week</h2><small>{{ $.U.Unit }}, by week number</small></div>
   <div class="bars" role="list">
     {{ range .Data.Weeks }}
-    <div class="bar" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ $.U.Day .Start }} – {{ $.U.Day .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}, from {{ $.U.Day .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
+    <div class="bar{{ if .Open }} is-open{{ end }}" role="listitem" tabindex="0" data-tip="{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}" data-tip-label="{{ $.U.Day .Start }} – {{ $.U.Day .End }} · {{ .Runs }} {{ if eq .Runs 1 }}run{{ else }}runs{{ end }}" aria-label="week {{ .Number }}{{ if .Open }}, not over yet{{ end }}, from {{ $.U.Day .Start }}: {{ $.U.Distance .DistanceM }} {{ $.U.Unit }}">
       <div class="bar-slot">{{ if .Runs }}<span class="bar-value" style="bottom: calc({{ .Percent }}% + 4px)"><span class="wide">{{ $.U.Tenth .DistanceM }}</span><span class="narrow">{{ $.U.Whole .DistanceM }}</span></span>{{ end }}<i style="height: {{ .Percent }}%"></i></div>
       <span class="bar-x">{{ .Number }}</span>
     </div>
@@ -33,7 +32,7 @@
 </section>
 
 <section class="block t-log">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">git log <span class="flag">--runs -<span class="log-count">6</span></span></span></div>
+  <div class="data-title titled"><h2>Latest runs</h2>{{ if .Data.Latest }}{{ template "help-runs" }}{{ end }}</div>
   {{ if .Data.Latest }}
   <ol class="gitlog output">
     {{ range $i, $r := .Data.Latest }}

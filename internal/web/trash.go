@@ -25,7 +25,7 @@ func (w *server) trash(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, err)
 		return
 	}
-	w.show(rw, r, http.StatusOK, "trash", page{Title: "Trash", Path: "~/runs/trash", Tab: "runs", Data: map[string]any{
+	w.show(rw, r, http.StatusOK, "trash", page{Title: "Trash", Tab: "runs", Data: map[string]any{
 		"Rows": rows, "Restored": number(r, "restored"), "Deleted": number(r, "deleted"),
 	}})
 }

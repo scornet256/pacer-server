@@ -1,7 +1,6 @@
 {{ define "layout" }}tiles-settings{{ end }}
 {{ define "main" }}
 <section class="block t-units">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">localectl set-locale</span></div>
   <h1 class="show-title">Units</h1>
   <form class="choices" method="post" action="/settings/units" data-in-place>
     <fieldset><legend>Distance</legend><div class="choice">{{ template "choice" (list "distance" "metric" "metric" (not .U.Imperial)) }}{{ template "choice" (list "distance" "imperial" "imperial" .U.Imperial) }}</div></fieldset>
@@ -13,7 +12,6 @@
   </form>
 </section>
 <section class="block t-files">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">tar czf backup.tgz data.json</span></div>
   <h2 class="show-title">Backup and restore</h2>
   <p class="files-hint">One file with all runs and your units, the same kind the app makes. Importing adds the runs that are not here yet. The file is not encrypted: this browser makes and reads it, not the server.</p>
   {{ with .Data.Message }}<p class="files-done" role="status">{{ . }}</p>{{ end }}
@@ -34,7 +32,6 @@
   <script type="module" src="/static/at/{{ .Assets }}/recovery.js"></script>{{ else }}<p class="files-hint">You get a recovery code when you pair a phone, or log in with one.</p>{{ end }}
 </section>
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">bluetoothctl devices Paired</span></div>
   <h2 class="show-title">Phones</h2>
   <ul class="things">
     {{ range .Data.Phones }}
@@ -45,7 +42,6 @@
   <a class="button is-primary" href="/settings/pair">pair a phone</a>
 </section>
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">users</span></div>
   <h2 class="show-title">Browsers</h2>
   <ul class="things">
     {{ $this := .Data.This }}
@@ -56,7 +52,6 @@
   </ul>
 </section>
 <section class="block t-profile">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">rm <span class="flag">-r</span> ~</span></div>
   <h2 class="show-title">Your profile</h2>
   <div class="profile">
     <div>

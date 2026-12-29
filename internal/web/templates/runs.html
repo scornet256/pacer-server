@@ -1,8 +1,7 @@
 {{ define "main" }}
 <section class="block">
-  <div class="prompt">{{ template "ps1" . }} <span class="p-cmd">ls <span class="flag">-l --group-by=month</span></span></div>
   <div class="runs-head">
-    <h1 class="show-title">Runs</h1>
+    <div class="show-title titled"><h1>Runs</h1>{{ if .Data.Months }}{{ template "help-runs" }}{{ end }}</div>
     <div>{{ if .Data.Months }}<button class="button" type="button" data-pick aria-pressed="false" hidden>select</button>{{ end }}
     <a class="button" href="/runs/trash">{{ icon "trash" }}trash{{ if .Data.Trash }} <small>{{ .Data.Trash }}</small>{{ end }}</a></div>
   </div>
@@ -16,7 +15,7 @@
     <a class="run-row" href="/runs/{{ .ID }}" style="--c: var({{ if .Schedule }}--blue{{ else }}--green{{ end }})">
       {{ template "shape" }}
       <span class="run-date"><span class="run-day">{{ template "country" }}{{ $.U.Weekday .Start }}</span><small>{{ $.U.Time .Start }}{{ template "demo" .Demo }}</small></span>
-      <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}</span>
+      <span class="run-km">{{ $.U.Distance .DistanceM }} {{ $.U.Unit }}{{ template "demo" .Demo }}</span>
       <span class="run-time">{{ clock .DurationS }}</span>
       <span class="run-pace">{{ $.U.Pace .PaceS }} {{ $.U.PaceUnit }}</span>
       <span class="run-plan" data-name>{{ or .Schedule "free run" }}</span>
@@ -25,7 +24,7 @@
     {{ end }}
   </div>
   {{ else }}
-  <div class="output prose"><p>total 0. Runs show up here once your phone has sent them.</p></div>
+  <div class="output prose"><p>No runs yet. They show up here once your phone has sent them.</p></div>
   {{ end }}
   <div class="picker-bar">
     <label><input type="checkbox" data-pick-all>select all</label>

@@ -62,7 +62,6 @@
 /* code and the terminal bits that line up in columns stay monospace */
 pre,
 code,
-.prompt,
 .hash {
   font-family: var(--mono);
 }
@@ -364,26 +363,6 @@ a:focus-visible {
 .palette-preview i:nth-child(3) { background: var(--peach); }
 .palette-preview i:nth-child(4) { background: var(--red); }
 
-/* ---------- prompt ---------- */
-
-.prompt {
-  font-size: 13px;
-  color: var(--subtext0);
-  overflow-wrap: anywhere;
-}
-
-.p-user { color: var(--green); }
-.p-at, .p-sep { color: var(--overlay1); }
-.p-host { color: var(--blue); }
-.p-path { color: var(--secondary); }
-.p-dollar { color: var(--overlay2); margin-left: 2px; }
-.p-cmd { color: var(--text); }
-.p-cmd .flag { color: var(--peach); }
-
-@keyframes blink {
-  50% { opacity: 0; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -453,7 +432,7 @@ a:focus-visible {
 .hash { color: var(--yellow); }
 
 .ref {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   padding: 4px 8px;
   border-radius: 4px;
