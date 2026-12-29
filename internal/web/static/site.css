@@ -432,7 +432,7 @@ a:focus-visible {
 .hash { color: var(--yellow); }
 
 .ref {
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   padding: 4px 8px;
   border-radius: 4px;
