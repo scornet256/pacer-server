@@ -26,6 +26,7 @@
       </nav>
       {{ if .TotalM }}<div class="odometer">{{ icon "runs" }}<strong>{{ $.U.Whole .TotalM }} {{ $.U.Unit }}</strong><span>that's {{ marathons .TotalM }}</span></div>{{ end }}
       <div class="bar-end">
+        <a class="tab source" href="https://git.simoncor.net/golang/pacer-server" rel="noreferrer" title="source code, AGPL-3.0" aria-label="source code, {{ .Version }}">{{ icon "branch" }}<span>{{ .Version }}</span></a>
         <div class="palette">
           <button class="palette-toggle" type="button" aria-expanded="false" aria-controls="palette-panel" aria-label="Colour palette">
             <span class="swatches" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -51,11 +52,6 @@
     <main class="tiles {{ block "layout" . }}{{ end }}">
       {{ block "main" . }}{{ end }}
     </main>
-    <footer class="statusline">
-      <a class="seg seg-branch" href="https://git.simoncor.net/golang/pacer-server" rel="noreferrer" title="source code, AGPL-3.0">{{ icon "branch" }}pacer-server {{ .Version }}</a>
-      <span class="seg">{{ .Host }}</span>
-      <span class="seg seg-year">© {{ .Year }} Simon Cornet</span>
-    </footer>
   </div>
   <script src="/static/app.js?v={{ .Assets }}"></script>
   {{ if .User }}<script type="module" src="/static/at/{{ .Assets }}/places.js"></script>{{ end }}

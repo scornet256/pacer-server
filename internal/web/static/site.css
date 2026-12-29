@@ -114,7 +114,7 @@ a:focus-visible {
   border-radius: 6px;
 }
 
-/* ---------- desk: bar, tiles, footer ---------- */
+/* ---------- desk: bar, tiles ---------- */
 
 .desk {
   max-width: 1440px;
@@ -594,28 +594,3 @@ a:focus-visible {
   background: var(--surface0);
   color: var(--peach);
 }
-
-/* ---------- footer ---------- */
-
-.statusline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  padding: 0 6px;
-  font-size: 13px;
-  color: var(--subtext0);
-}
-
-.seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.seg .icon {
-  width: 14px;
-  height: 14px;
-  color: var(--green);
-}
-
-.seg-year { margin-left: auto; }

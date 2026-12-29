@@ -34,10 +34,8 @@ type page struct {
 	KeyID   string  // which key the browser needs, empty when there is none
 	Code    string  // the recovery code, only in a demo
 	Old     int     // runs that no phone sealed yet
-	Host    string
 	Assets  string
 	Version string
-	Year    int
 	Dark    []string
 	Light   []string
 	Data    any
@@ -89,7 +87,7 @@ func (w *server) parse() error {
 }
 
 func (w *server) show(rw http.ResponseWriter, r *http.Request, status int, name string, p page) {
-	p.Host, p.Assets, p.Version, p.Year, p.Dark, p.Light = w.host, w.assets, w.Version, time.Now().Year(), dark, light
+	p.Assets, p.Version, p.Dark, p.Light = w.assets, shownVersion(w.Version), dark, light
 	p.U = w.units(r)
 	p.User, p.Demo = login(r).ID != 0, login(r).Demo
 	if p.User {
@@ -557,4 +555,12 @@ func (w *server) linkStatus(rw http.ResponseWriter, r *http.Request) {
 	case link.Waiting:
 	}
 	answer(rw, http.StatusOK, result)
+}
+
+// shownVersion is v1.2.3 for a release; a build of your own has a word instead of a number.
+func shownVersion(version string) string {
+	if version != "" && version[0] >= '0' && version[0] <= '9' {
+		return "v" + version
+	}
+	return version
 }

@@ -3,7 +3,7 @@
  * .palette-option gets the same colours, for its preview in the palette panel
  * every palette defines the same variable names, so position colours
  * (`color: "yellow"` etc.) and skills colours keep working across palettes.
- * --primary is the brand accent (prompt path, active tab, headings, statusline)
+ * --primary is the brand accent (prompt path, active tab, headings)
  * --secondary is the second accent used in the background glow and the palette swatch
  * --border-active is the focused tile border, --primary when left out
  */
