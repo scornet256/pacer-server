@@ -355,6 +355,7 @@ i.is-stand { background: var(--overlay1); }
 .demo-bar p { flex: 1; margin: 0; color: var(--subtext1); }
 .demo-tag { align-self: center; margin-left: 8px; }
 .demo-tag button { width: auto; height: auto; padding: 4px 8px; font: 12px/1 var(--sans); color: var(--ref); background: color-mix(in srgb, var(--ref) 14%, transparent); border-radius: 4px; }
+.demo-tag button:focus-visible { border-radius: 4px; }
 .demo-tag:is(:hover, :focus-within) button { color: var(--ref); background: color-mix(in srgb, var(--ref) 26%, transparent); }
 .run-date .ref { margin-left: 4px; padding: 2px 6px; }
 .run-km .ref { display: none; margin-left: 6px; padding: 2px 6px; font-weight: 400; }
