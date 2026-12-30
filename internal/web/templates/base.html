@@ -22,6 +22,7 @@
         <a class="tab{{ if eq .Tab "home" }} active{{ end }}" href="/"{{ if eq .Tab "home" }} aria-current="page"{{ end }}>{{ icon "home" }}<span>home</span></a>
         <a class="tab{{ if eq .Tab "runs" }} active{{ end }}" href="/runs"{{ if eq .Tab "runs" }} aria-current="page"{{ end }}>{{ icon "runs" }}<span>runs</span></a>
         <a class="tab{{ if eq .Tab "settings" }} active{{ end }}" href="/settings"{{ if eq .Tab "settings" }} aria-current="page"{{ end }}>{{ icon "sliders" }}<span>settings</span></a>
+        {{ if .Demo }}<span class="help demo-tag"><button class="ref ref-tag" type="button" aria-describedby="help-demo">demo</button><span class="help-text" id="help-demo"><span><span>These runs are made up. Try anything: this copy is yours alone, and goes a day after your last visit.</span><span>Log out to use your own runs.</span></span></span></span>{{ end }}
         {{ else }}<span class="tab brand">{{ icon "runs" }}pacer</span>{{ end }}
       </nav>
       {{ if .TotalM }}<div class="odometer">{{ icon "runs" }}<strong>{{ $.U.Whole .TotalM }} {{ $.U.Unit }}</strong><span>that's {{ marathons .TotalM }}</span></div>{{ end }}
@@ -46,7 +47,6 @@
         {{ if .User }}<form method="post" action="/logout"><button class="logout" title="log out" aria-label="Log out">{{ icon "exit" }}</button></form>{{ end }}
       </div>
     </header>
-    {{ if .Demo }}<div class="demo-bar" role="note"><span class="ref ref-tag">demo</span><p>These runs are made up. Try anything: this copy is yours alone, and goes a day after your last visit.</p><a class="button" href="/login">use your own runs</a></div>{{ end }}
     {{ if .Old }}<div class="demo-bar is-note" role="note"><p>Your phone has not encrypted your older routes yet. Open the app, go to <strong>settings</strong>, then <strong>Backup and sync</strong>, and tap <strong>sync now</strong>.</p></div>{{ end }}
     {{ if .User }}<div class="demo-bar is-note" role="note" data-no-key hidden><p>This browser does not have the key of your routes, so it cannot show names and maps. Log out, and log in with your phone or your recovery code.</p></div>{{ end }}
     <main class="tiles {{ block "layout" . }}{{ end }}">

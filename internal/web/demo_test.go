@@ -14,7 +14,7 @@ func (s *site) look() (*http.Client, string) {
 	s.Helper()
 	c := s.browser()
 	status, text, at := s.post(c, "/demo")
-	if status != 200 || at != "/" || !strings.Contains(text, `class="demo-bar"`) {
+	if status != 200 || at != "/" || !strings.Contains(text, `id="help-demo"`) {
 		s.Fatalf("demo: %d at %s", status, at)
 	}
 	return c, text
@@ -90,7 +90,7 @@ func TestDemoIsNoProfile(t *testing.T) {
 		t.Errorf("pairing in a demo is at %s", at)
 	}
 	s.connect(c, "/login", "")
-	if _, text, _ := s.do(c, "GET", "/", "", nil); strings.Contains(text, `class="demo-bar"`) {
+	if _, text, _ := s.do(c, "GET", "/", "", nil); strings.Contains(text, `id="help-demo"`) {
 		t.Error("still in the demo after logging in")
 	}
 	if n := len(s.runIDs(c)); n != 0 {

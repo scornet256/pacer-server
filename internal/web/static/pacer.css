@@ -353,7 +353,9 @@ i.is-stand { background: var(--overlay1); }
 
 .demo-bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--base); border: 1px solid color-mix(in srgb, var(--peach) 45%, transparent); border-radius: var(--radius); }
 .demo-bar p { flex: 1; margin: 0; color: var(--subtext1); }
-.demo-bar .button { flex: none; }
+.demo-tag { align-self: center; margin-left: 8px; }
+.demo-tag button { width: auto; height: auto; padding: 4px 8px; font: 12px/1 var(--sans); color: var(--ref); background: color-mix(in srgb, var(--ref) 14%, transparent); border-radius: 4px; }
+.demo-tag:is(:hover, :focus-within) button { color: var(--ref); background: color-mix(in srgb, var(--ref) 26%, transparent); }
 .run-date .ref { margin-left: 4px; padding: 2px 6px; }
 .run-km .ref { display: none; margin-left: 6px; padding: 2px 6px; font-weight: 400; }
 
@@ -422,7 +424,9 @@ i.is-stand { background: var(--overlay1); }
   .run-row .is-named { display: block; grid-area: 3 / 2 / 4 / -1; font-size: 14px; color: var(--subtext0); }
   .demo-bar { flex-wrap: wrap; }
   .demo-bar p { flex: 1 1 200px; font-size: 15px; }
-  .demo-bar .button { flex: 1 0 100%; justify-content: center; text-align: center; }
+  /* the text hangs below the bar itself, so that it fits on a phone */
+  .demo-tag { position: static; margin-left: 4px; }
+  .demo-tag .help-text { top: 50%; left: 6px; padding-top: 30px; }
   .run-row .shape { grid-row: span 2; }
   .run-date .ref { display: none; }
   .run-km .ref { display: inline; }
@@ -459,3 +463,5 @@ i.is-stand { background: var(--overlay1); }
 }
 @media (forced-colors: active) { .bar-slot i, .small-bar i, .dot { forced-color-adjust: none; } }
 @media (max-width: 360px) { .is-picking a.run-row .run-date small { font-size: 0; } }
+/* the narrowest phones have no room for the distance and the tag of the demo */
+@media (max-width: 385px) { .titlebar:has(.demo-tag) .odometer { display: none; } .titlebar:has(.demo-tag) .bar-end { grid-column: 3; } }
