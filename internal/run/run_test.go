@@ -201,6 +201,31 @@ func TestSpeedIncludesWalks(t *testing.T) {
 	}
 }
 
+func TestTheDistanceCountsNotTheReportedSpeed(t *testing.T) {
+	// The phone says 2.4 m/s, the distance 2.75; then 8 s of standing still, and 3 s of walking on.
+	d := &Document{Segments: []Segment{{Index: 0, Type: Run}, {Index: 1, Type: "WALK"}}}
+	add := func(second int64, meters float64, segment int) {
+		t := &d.Track
+		t.T, t.DistanceM = append(t.T, second*1000), append(t.DistanceM, meters)
+		t.SpeedMps, t.Segment = append(t.SpeedMps, 2.4), append(t.Segment, segment)
+	}
+	for i := range int64(61) {
+		add(i, float64(i)*2.75, 0)
+	}
+	for i := range int64(3) {
+		add(68+i, 165+float64(i+1)*3, 1)
+	}
+	for _, s := range d.SpeedSeries() {
+		want := 9.9
+		if s.T > 60_000 {
+			want = 3.24
+		}
+		if s.V == nil || math.Abs(*s.V-want) > 1e-6 {
+			t.Errorf("at %d ms: %v, want %v", s.T, s.V, want)
+		}
+	}
+}
+
 func TestNoEndlessRuns(t *testing.T) {
 	_, raw := load(t, "run-3")
 	columns := map[string]any{}

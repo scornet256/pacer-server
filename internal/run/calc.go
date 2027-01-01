@@ -133,7 +133,7 @@ func (d *Document) Cadence() float64 {
 // PaceSeries is the running pace in seconds per kilometre, with gaps where there was no running.
 func (d *Document) PaceSeries() []Sample {
 	kinds := d.kinds()
-	return d.smoothed(20_000, func(i int) *float64 { return &d.Track.SpeedMps[i] }, func(i int, v float64) *float64 {
+	return d.moving(20_000, func(i int, v float64) *float64 {
 		if kinds[d.Track.Segment[i]] != Run || v < 0.5 {
 			return nil
 		}
@@ -144,47 +144,88 @@ func (d *Document) PaceSeries() []Sample {
 
 // SpeedSeries is in kilometres per hour. Unlike a pace it also says something about walking, so that is in it.
 func (d *Document) SpeedSeries() []Sample {
-	return d.smoothed(20_000, func(i int) *float64 { return &d.Track.SpeedMps[i] }, func(_ int, v float64) *float64 {
+	return d.moving(20_000, func(_ int, v float64) *float64 {
 		speed := v * 3.6
 		return &speed
 	})
 }
 
-// CadenceSeries is steps per minute.
-func (d *Document) CadenceSeries() []Sample { return d.column(d.Track.CadenceSpm, 10_000) }
-
-func (d *Document) column(values []*float64, windowMs int64) []Sample {
-	if values == nil {
-		return nil
+// moving is the speed in metres per second from the distance covered in the window around each point, so the graph agrees
+// with the distance, the average and the splits; the speed a phone reports can be more than 10% off. The window stays
+// within one segment, from the last point before it as the distance of a segment does, and does not cross a gap. A point
+// on its own only has the reported speed.
+func (d *Document) moving(windowMs int64, convert func(int, float64) *float64) []Sample {
+	t := d.Track
+	n := len(t.T)
+	meters := make([]float64, n)
+	first := make([]int, n) // the first point the window of each point may use
+	for i := 1; i < n; i++ {
+		meters[i] = meters[i-1] + t.step(i)
+		switch {
+		case t.gap(i-1, i):
+			first[i] = i
+		case t.Segment[i] != t.Segment[i-1]:
+			first[i] = i - 1
+		default:
+			first[i] = first[i-1]
+		}
 	}
-	same := func(_ int, v float64) *float64 { return &v }
-	return d.smoothed(windowMs, func(i int) *float64 { return values[i] }, same)
+	half := windowMs / 2
+	var out []Sample
+	from, to := 0, 0
+	for i := range n {
+		// The point before is always in it: after standing still it can be longer ago than the window.
+		for from < first[i] || from < i-1 && t.T[i]-t.T[from] > half {
+			from++
+		}
+		to = max(to, i)
+		for to < n-1 && t.Segment[to+1] == t.Segment[i] && first[to+1] == first[i] && t.T[to+1]-t.T[i] <= half {
+			to++
+		}
+		speed := t.SpeedMps[i]
+		if ms := t.T[to] - t.T[from]; ms > 0 {
+			speed = (meters[to] - meters[from]) * 1000 / float64(ms)
+		}
+		if i > 0 && t.gap(i-1, i) {
+			out = append(out, Sample{(t.T[i-1] + t.T[i]) / 2, nil})
+		}
+		out = append(out, Sample{t.T[i], convert(i, speed)})
+	}
+	return out
 }
+
+// gap tells whether nothing was recorded between two points.
+func (t *Track) gap(a, b int) bool {
+	const gapMs = 30_000
+	return t.T[b]-t.T[a] > gapMs || t.Segment[b]-t.Segment[a] > 1
+}
+
+// CadenceSeries is steps per minute.
+func (d *Document) CadenceSeries() []Sample { return d.smoothed(10_000, d.Track.CadenceSpm) }
 
 // smoothed is a moving average over a time window, within one segment so breaks do not blur in. Points without a value
 // are left out; where nothing was recorded an empty sample marks the gap.
-func (d *Document) smoothed(windowMs int64, value func(int) *float64, convert func(int, float64) *float64) []Sample {
-	const gapMs = 30_000
+func (d *Document) smoothed(windowMs int64, values []*float64) []Sample {
 	t := d.Track
 	var out []Sample
 	var window []int
 	sum := 0.0
 	last := -1
-	for i := range t.T {
-		v := value(i)
+	for i, v := range values {
 		if v == nil {
 			continue
 		}
 		window = append(window, i)
 		sum += *v
 		for t.T[i]-t.T[window[0]] > windowMs || t.Segment[window[0]] != t.Segment[i] {
-			sum -= *value(window[0])
+			sum -= *values[window[0]]
 			window = window[1:]
 		}
-		if last >= 0 && (t.T[i]-t.T[last] > gapMs || t.Segment[i]-t.Segment[last] > 1) {
+		if last >= 0 && t.gap(last, i) {
 			out = append(out, Sample{(t.T[last] + t.T[i]) / 2, nil})
 		}
-		out = append(out, Sample{t.T[i], convert(i, sum/float64(len(window)))})
+		average := sum / float64(len(window))
+		out = append(out, Sample{t.T[i], &average})
 		last = i
 	}
 	return out
